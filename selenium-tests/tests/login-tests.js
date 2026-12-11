@@ -66,8 +66,12 @@ async function safeClick(driver, el) {
 }
 
 async function setInputValue(driver, el, value) {
-  await driver.executeScript('arguments[0].scrollIntoView({block:"center"});', el);
-  await el.click();
+  await driver.executeScript('arguments[0].scrollIntoView({block:"center", inline:"center"});', el);
+  try {
+    await el.click();
+  } catch {
+    await driver.executeScript('arguments[0].focus();', el);
+  }
   await driver.executeScript(
     `const el = arguments[0];
      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
@@ -1572,11 +1576,17 @@ function createSeleniumTestDefinitions(By, Key) {
         const beforeCount = parseInt((beforeText.match(/^(\d+)/) || ['0', '0'])[1], 10);
         const itemBtn = await findByXPath(driver, By, `//main//button[@data-testid="packing-item-toggle" and .//span[normalize-space()="${itemText}"]]`);
         await safeClick(driver, itemBtn);
-        await driver.sleep(100);
-        const afterText = await (await findByCss(driver, By, '[data-testid="packing-count"]')).getText();
-        const afterCount = parseInt((afterText.match(/^(\d+)/) || ['0', '0'])[1], 10);
-        const itemSpan = await findByXPath(driver, By, `//main//span[normalize-space()="${itemText}"]`);
-        const spanClass = (await itemSpan.getAttribute('class')) || '';
+        let afterCount = beforeCount;
+        let spanClass = '';
+        const waitStart = Date.now();
+        while (Date.now() - waitStart < 2500) {
+          const afterText = await (await findByCss(driver, By, '[data-testid="packing-count"]')).getText();
+          afterCount = parseInt((afterText.match(/^(\d+)/) || ['0', '0'])[1], 10);
+          const itemSpan = await findByXPath(driver, By, `//main//span[normalize-space()="${itemText}"]`);
+          spanClass = (await itemSpan.getAttribute('class')) || '';
+          if (spanClass.includes('line-through') && afterCount === beforeCount + 1) break;
+          await driver.sleep(100);
+        }
         assert.ok(spanClass.includes('line-through') && afterCount === beforeCount + 1, `Item "${itemText}" packed count did not increment (${beforeCount} -> ${afterCount})`);
         return `Toggled "${itemText}" packed state (${beforeCount} -> ${afterCount})`;
       },

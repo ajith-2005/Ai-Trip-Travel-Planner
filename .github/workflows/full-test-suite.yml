@@ -72,7 +72,9 @@ jobs:
         env:
           BASE_URL: http://localhost:3000
           HEADLESS: 'true'
-        run: node selenium-tests/tests/login-tests.js
+        run: |
+          rm -f selenium-tests/reports/selenium-e2e-report.xlsx
+          node selenium-tests/tests/login-tests.js
 
       - name: Upload Selenium Excel Report Artifact
         if: always()
@@ -167,66 +169,11 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_6
+          disk-size: 4G
+          emulator-boot-timeout: 600
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           disable-animations: true
-          script: |
-            set -e
-            echo "Waiting for Android emulator boot completion..."
-            adb wait-for-device
-            for i in $(seq 1 60); do
-              BOOT_STATE=$(adb shell getprop sys.boot_completed | tr -d '\r')
-              if [ "$BOOT_STATE" = "1" ]; then
-                echo "Android emulator boot completed!"
-                break
-              fi
-              sleep 2
-            done
-
-            adb devices -l
-            adb shell wm dismiss-keyguard || true
-            adb shell input keyevent 82 || true
-            adb shell settings put system accelerometer_rotation 1 || true
-            adb shell dumpsys package com.android.chrome | grep -i versionName || true
-
-            # Forward emulator localhost:3000 -> host localhost:3000 so Chrome treats PWA as Secure Context
-            TARGET_APP_URL="http://10.0.2.2:3000"
-            if adb reverse tcp:3000 tcp:3000; then
-              echo "adb reverse tcp:3000 tcp:3000 enabled (using http://127.0.0.1:3000)"
-              TARGET_APP_URL="http://127.0.0.1:3000"
-            else
-              echo "adb reverse unavailable, falling back to http://10.0.2.2:3000"
-            fi
-
-            mkdir -p /tmp/appium-chromedriver
-            nohup appium --address 127.0.0.1 --port 4723 --allow-insecure=chromedriver_autodownload,uiautomator2:chromedriver_autodownload > appium-server.log 2>&1 < /dev/null &
-
-            APPIUM_READY=0
-            for i in $(seq 1 30); do
-              if curl -sf http://127.0.0.1:4723/status > /dev/null; then
-                echo "Appium 2.19.0 server is ready!"
-                APPIUM_READY=1
-                break
-              fi
-              sleep 1
-            done
-            if [ "$APPIUM_READY" -ne 1 ]; then
-              echo "Appium server failed to start:"
-              cat appium-server.log || true
-              exit 1
-            fi
-
-            set +e
-            BASE_URL="$TARGET_APP_URL" APPIUM_HOST=127.0.0.1 APPIUM_PORT=4723 CHROMEDRIVER_DIR=/tmp/appium-chromedriver node appium-tests/app-e2e-tests.js
-            TEST_EXIT=$?
-            set -e
-
-            if [ "$TEST_EXIT" -ne 0 ]; then
-              echo "=== Last 120 lines of appium-server.log ==="
-              tail -n 120 appium-server.log || true
-              echo "=== Last 60 lines of server-appium.log ==="
-              tail -n 60 server-appium.log || true
-            fi
-            exit "$TEST_EXIT"
+          script: bash appium-tests/run-ci-emulator.sh
 
       - name: Upload Appium Excel Report Artifact
         if: always()
@@ -296,7 +243,9 @@ jobs:
       - name: Run Backend Security Assessment & Generate Excel Report
         env:
           BASE_URL: http://localhost:3000
-        run: node security-tests/security-audit.js
+        run: |
+          rm -f security-tests/reports/backend-security-report.xlsx
+          node security-tests/security-audit.js
 
       - name: Upload Security Assessment Excel Report Artifact
         if: always()
@@ -356,7 +305,9 @@ jobs:
           TARGET_URL: http://localhost:3000
           LOAD_VUS: ${{ github.event.inputs.load_vus || '100' }}
           LOAD_DURATION_SEC: ${{ github.event.inputs.load_duration_sec || '60' }}
-        run: node load-tests/baseline-load-test.js
+        run: |
+          rm -f load-tests/reports/baseline-load-test-report.xlsx
+          node load-tests/baseline-load-test.js
 
       - name: Upload Baseline Load Test Excel Report Artifact
         if: always()
