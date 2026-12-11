@@ -28,12 +28,41 @@ import { APPIUM_CONFIG } from './appium.config.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const PROJECT_ROOT = path.resolve(__dirname, '..');
 
 const BASE_URL = APPIUM_CONFIG.appUrl;
-const REPORT_DIR = path.resolve(__dirname, 'reports');
-const SCREENSHOT_DIR = path.join(REPORT_DIR, 'screenshots');
-const REPORT_PATH = path.join(REPORT_DIR, 'appium-e2e-report.xlsx');
+const REPORT_DIR = path.resolve(PROJECT_ROOT, 'appium-tests', 'reports');
+const SCREENSHOT_DIR = path.resolve(REPORT_DIR, 'screenshots');
+const REPORT_PATH = path.resolve(REPORT_DIR, 'appium-e2e-report.xlsx');
 const WAIT_MS = Number(process.env.APPIUM_WAIT_MS || 15000);
+
+// Automatically ensure the reports directory exists before test execution
+fs.mkdirSync(REPORT_DIR, { recursive: true });
+
+function parseBlockedReasonArg() {
+  const args = process.argv.slice(2);
+  for (let i = 0; i < args.length; i += 1) {
+    if (args[i] === '--blocked-reason' && args[i + 1]) {
+      return args[i + 1];
+    }
+    if (args[i].startsWith('--blocked-reason=')) {
+      return args[i].slice('--blocked-reason='.length);
+    }
+  }
+  return process.env.APPIUM_BLOCKED_REASON || '';
+}
+
+async function safeDeleteSession(browser, timeoutMs = 10000) {
+  if (!browser) return;
+  try {
+    await Promise.race([
+      browser.deleteSession(),
+      new Promise((resolve) => setTimeout(resolve, timeoutMs)),
+    ]);
+  } catch {
+    // ignore teardown errors so report generation is never blocked
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Assertion & Mobile Interaction Helpers
@@ -88,6 +117,10 @@ async function setInputValue(browser, selector, value) {
   if (value !== '') {
     try {
       await el.setValue(value);
+      const currentVal = await el.getValue();
+      if (String(currentVal) !== String(value)) {
+        throw new Error(`Value mismatch after setValue: expected "${value}", got "${currentVal}"`);
+      }
     } catch {
       await browser.execute((node, val) => {
         const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
@@ -1515,11 +1548,47 @@ async function runSmokeTests(browser) {
 // ---------------------------------------------------------------------------
 // Execute All Test Cases Against Real Appium 2.19.0 + Android Emulator Session
 // ---------------------------------------------------------------------------
+function buildBlockedResults(testCases, reason, actualNote) {
+  return testCases.map((tc) => ({
+    id: tc.id,
+    module: tc.module,
+    title: tc.title,
+    action: tc.action,
+    expected: tc.expected,
+    actual: actualNote,
+    status: 'BLOCKED',
+    durationMs: 0,
+    failureReason: reason,
+    evidence: '',
+  }));
+}
+
 async function executeSuite(testCases) {
   let browser = null;
   let sessionError = null;
   let smokeSummary = 'Not executed';
   let deviceInfo = `${APPIUM_CONFIG.androidCapabilities['appium:deviceName']} (UiAutomator2 / Chrome Mobile | Classic)`;
+
+  const results = [];
+  const suiteStart = performance.now();
+
+  // Support explicit infrastructure-blocked report generation from CI runner
+  const preBlockedReason = parseBlockedReasonArg();
+  if (preBlockedReason) {
+    console.error(`[Appium] Infrastructure blocked before session start: ${preBlockedReason}`);
+    return {
+      results: buildBlockedResults(
+        testCases,
+        preBlockedReason,
+        'Not executed (Infrastructure failure before Appium session could start)'
+      ),
+      deviceInfo,
+      smokeSummary: `Blocked before smoke checks: ${preBlockedReason}`,
+      totalDurationMs: Number((performance.now() - suiteStart).toFixed(2)),
+      sessionEstablished: false,
+      sessionError: preBlockedReason,
+    };
+  }
 
   // Guarantee WebDriver Classic without any conflicting webSocketUrl/BiDi settings
   const classicCapabilities = {
@@ -1528,11 +1597,31 @@ async function executeSuite(testCases) {
   };
   delete classicCapabilities.webSocketUrl;
 
-  const { remote } = await import('webdriverio');
+  let remoteFn = null;
+  try {
+    const wdio = await import('webdriverio');
+    remoteFn = wdio.remote;
+  } catch (importErr) {
+    sessionError = `Failed to load webdriverio: ${importErr?.message || String(importErr)}`;
+    console.error(`[Appium] ${sessionError}`);
+    return {
+      results: buildBlockedResults(
+        testCases,
+        sessionError,
+        'Not executed (WebdriverIO dependency unavailable)'
+      ),
+      deviceInfo,
+      smokeSummary: `Blocked before smoke checks: ${sessionError}`,
+      totalDurationMs: Number((performance.now() - suiteStart).toFixed(2)),
+      sessionEstablished: false,
+      sessionError,
+    };
+  }
+
   for (let attempt = 1; attempt <= 2; attempt += 1) {
     try {
       console.log(`[Appium] Establishing UiAutomator2 + Chrome Mobile WebDriver Classic session (attempt ${attempt}/2)...`);
-      browser = await remote({
+      browser = await remoteFn({
         protocol: 'http',
         hostname: APPIUM_CONFIG.hostname,
         port: APPIUM_CONFIG.port,
@@ -1558,30 +1647,17 @@ async function executeSuite(testCases) {
     }
   }
 
-  const results = [];
-  const suiteStart = performance.now();
-
   if (!browser) {
     // ZERO HTTP substitution: honestly mark all cases BLOCKED when Appium/Emulator is unavailable
-    for (const tc of testCases) {
-      results.push({
-        id: tc.id,
-        module: tc.module,
-        title: tc.title,
-        action: tc.action,
-        expected: tc.expected,
-        actual: 'Not executed (Appium / Android Emulator session unavailable)',
-        status: 'BLOCKED',
-        durationMs: 0,
-        failureReason: sessionError,
-        evidence: '',
-      });
-    }
     return {
-      results,
+      results: buildBlockedResults(
+        testCases,
+        sessionError || 'Unable to establish Appium WebDriver Classic session',
+        'Not executed (Appium / Android Emulator session unavailable)'
+      ),
       deviceInfo,
       smokeSummary: `Blocked before smoke checks: ${sessionError}`,
-      totalDurationMs: 0,
+      totalDurationMs: Number((performance.now() - suiteStart).toFixed(2)),
       sessionEstablished: false,
       sessionError,
     };
@@ -1595,27 +1671,13 @@ async function executeSuite(testCases) {
     const smokeMsg = smokeErr?.message || String(smokeErr);
     smokeSummary = `FAILED: ${smokeMsg}`;
     console.error(`[Appium Smoke] Session unusable — aborting before 319-case loop: ${smokeMsg}`);
-    for (const tc of testCases) {
-      results.push({
-        id: tc.id,
-        module: tc.module,
-        title: tc.title,
-        action: tc.action,
-        expected: tc.expected,
-        actual: 'Not executed (Automation session failed pre-suite Classic WebDriver smoke verification)',
-        status: 'BLOCKED',
-        durationMs: 0,
-        failureReason: `Smoke check failed: ${smokeMsg}`,
-        evidence: '',
-      });
-    }
-    try {
-      await browser.deleteSession();
-    } catch {
-      // ignore teardown errors
-    }
+    await safeDeleteSession(browser);
     return {
-      results,
+      results: buildBlockedResults(
+        testCases,
+        `Smoke check failed: ${smokeMsg}`,
+        'Not executed (Automation session failed pre-suite Classic WebDriver smoke verification)'
+      ),
       deviceInfo,
       smokeSummary,
       totalDurationMs: Number((performance.now() - suiteStart).toFixed(2)),
@@ -1706,12 +1768,29 @@ async function executeSuite(testCases) {
         });
       }
     }
-  } finally {
-    try {
-      await browser.deleteSession();
-    } catch {
-      // ignore teardown errors
+  } catch (unexpectedErr) {
+    const unexpectedMsg = unexpectedErr?.message || String(unexpectedErr);
+    fatalAbortReason = `Unexpected suite interruption: ${unexpectedMsg}`;
+    console.error(`[Appium] ${fatalAbortReason}`);
+    const recordedIds = new Set(results.map((r) => r.id));
+    for (const tc of testCases) {
+      if (!recordedIds.has(tc.id)) {
+        results.push({
+          id: tc.id,
+          module: tc.module,
+          title: tc.title,
+          action: tc.action,
+          expected: tc.expected,
+          actual: 'Not executed (Unexpected suite interruption)',
+          status: 'BLOCKED',
+          durationMs: 0,
+          failureReason: fatalAbortReason,
+          evidence: '',
+        });
+      }
     }
+  } finally {
+    await safeDeleteSession(browser, 10000);
   }
 
   return {
@@ -1725,7 +1804,7 @@ async function executeSuite(testCases) {
 }
 
 // ---------------------------------------------------------------------------
-// Generate Formatted Excel Report (.xlsx)
+// Generate & Verify Formatted Excel Report (.xlsx)
 // ---------------------------------------------------------------------------
 async function generateExcelReport(runData) {
   fs.mkdirSync(REPORT_DIR, { recursive: true });
@@ -1865,40 +1944,95 @@ async function generateExcelReport(runData) {
 
   detailsSheet.autoFilter = { from: 'A1', to: `J${results.length + 1}` };
 
+  // Write and flush Excel workbook completely before verifying
   await workbook.xlsx.writeFile(REPORT_PATH);
-  return { total, passed, failed, blocked, passRate, totalDurationMs, reportPath: REPORT_PATH };
+
+  if (!fs.existsSync(REPORT_PATH)) {
+    throw new Error(`Excel report missing after writeFile: ${REPORT_PATH}`);
+  }
+  const fileStats = fs.statSync(REPORT_PATH);
+  if (fileStats.size <= 0) {
+    throw new Error(`Excel report is empty (0 bytes): ${REPORT_PATH}`);
+  }
+
+  // Re-open with ExcelJS to prove the workbook is valid and readable
+  const verifyWb = new ExcelJS.Workbook();
+  await verifyWb.xlsx.readFile(REPORT_PATH);
+  const verifiedDetails = verifyWb.getWorksheet('Detailed Test Cases');
+  if (!verifiedDetails || verifyWb.worksheets.length < 2) {
+    throw new Error(`Excel report verification failed (worksheets=${verifyWb.worksheets.length})`);
+  }
+
+  return {
+    total,
+    passed,
+    failed,
+    blocked,
+    passRate,
+    totalDurationMs,
+    reportPath: REPORT_PATH,
+    fileSizeBytes: fileStats.size,
+    verifiedSheets: verifyWb.worksheets.map((ws) => ws.name),
+    verifiedRows: verifiedDetails.rowCount,
+  };
 }
 
 async function main() {
   console.log('==============================================================');
-  console.log('  Appium 2.0 Mobile PWA Genuine E2E Test Suite');
+  console.log('  Appium 2.19.0 Mobile PWA Genuine E2E Test Suite');
   console.log(`  Scope     : ${APPIUM_CONFIG.testingScope}`);
   console.log(`  Appium    : http://${APPIUM_CONFIG.hostname}:${APPIUM_CONFIG.port}${APPIUM_CONFIG.path}`);
   console.log(`  Target URL: ${BASE_URL}`);
+  console.log(`  Report    : ${REPORT_PATH}`);
   console.log('==============================================================');
 
+  fs.mkdirSync(REPORT_DIR, { recursive: true });
   const testCases = buildMobileTestSuite();
   console.log(`[Appium] Total test cases registered: ${testCases.length}`);
 
-  const runData = await executeSuite(testCases);
-  const summary = await generateExcelReport(runData);
+  let runData = null;
+  let fatalError = null;
+  try {
+    runData = await executeSuite(testCases);
+  } catch (err) {
+    fatalError = err?.message || String(err);
+    console.error(`[Appium] Unhandled error during test execution: ${fatalError}`);
+    runData = {
+      results: buildBlockedResults(
+        testCases,
+        `Unhandled runner exception: ${fatalError}`,
+        'Not executed (Unhandled Appium runner exception)'
+      ),
+      deviceInfo: `${APPIUM_CONFIG.androidCapabilities['appium:deviceName']} (UiAutomator2 / Chrome Mobile | Classic)`,
+      smokeSummary: `Aborted with exception: ${fatalError}`,
+      totalDurationMs: 0,
+      sessionEstablished: false,
+      sessionError: fatalError,
+    };
+  } finally {
+    if (runData) {
+      const summary = await generateExcelReport(runData);
+      console.log('--------------------------------------------------------------');
+      console.log(`Total Cases : ${summary.total}`);
+      console.log(`Passed      : ${summary.passed}`);
+      console.log(`Failed      : ${summary.failed}`);
+      console.log(`Blocked     : ${summary.blocked}`);
+      console.log(`Pass Rate   : ${summary.passRate}%`);
+      console.log(`Duration    : ${(summary.totalDurationMs / 1000).toFixed(2)}s`);
+      console.log(`Excel Report: ${summary.reportPath} (${summary.fileSizeBytes} bytes)`);
+      console.log(`Verified    : Sheets=[${summary.verifiedSheets.join(', ')}], DetailRows=${summary.verifiedRows}`);
+      console.log('--------------------------------------------------------------');
 
-  console.log('--------------------------------------------------------------');
-  console.log(`Total Cases : ${summary.total}`);
-  console.log(`Passed      : ${summary.passed}`);
-  console.log(`Failed      : ${summary.failed}`);
-  console.log(`Blocked     : ${summary.blocked}`);
-  console.log(`Pass Rate   : ${summary.passRate}%`);
-  console.log(`Duration    : ${(summary.totalDurationMs / 1000).toFixed(2)}s`);
-  console.log(`Excel Report: ${summary.reportPath}`);
-  console.log('--------------------------------------------------------------');
-
-  if (summary.failed > 0 || summary.blocked > 0 || summary.total < 300) {
-    process.exitCode = 1;
+      if (fatalError || summary.failed > 0 || summary.blocked > 0 || summary.total < 300) {
+        process.exitCode = 1;
+      }
+    } else {
+      process.exitCode = 1;
+    }
   }
 }
 
 main().catch((err) => {
   console.error('Fatal Appium runner error:', err);
-  process.exit(1);
+  process.exitCode = 1;
 });

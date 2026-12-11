@@ -129,9 +129,12 @@ jobs:
       - name: Install application dependencies
         run: npm ci
 
-      - name: Install Appium test dependencies
-        working-directory: appium-tests
-        run: npm install
+      - name: Install Appium test dependencies & prepare reports directory
+        run: |
+          mkdir -p appium-tests/reports
+          cd appium-tests
+          npm install
+          node -e "import('exceljs').then(() => import('webdriverio')).then(() => console.log('Verified exceljs and webdriverio modules'))"
 
       - name: Install Appium 2.19.0 & UiAutomator2 4.2.9 Driver
         run: |
@@ -163,6 +166,7 @@ jobs:
           exit 1
 
       - name: Boot Android Emulator, Start Appium Server & Run Genuine Mobile PWA Tests
+        id: run_appium_suite
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 33
@@ -174,6 +178,42 @@ jobs:
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           disable-animations: true
           script: bash appium-tests/run-ci-emulator.sh
+
+      - name: Diagnose & Verify Appium Excel Report Before Upload
+        if: always()
+        run: |
+          echo "=== Locating all generated Excel (.xlsx) files ==="
+          find . -maxdepth 4 -name '*.xlsx' -ls || true
+
+          REPORT="appium-tests/reports/appium-e2e-report.xlsx"
+          if [ ! -f "$REPORT" ] || [ ! -s "$REPORT" ]; then
+            echo "WARNING: $REPORT missing after emulator step (outcome=${{ steps.run_appium_suite.outcome }}). Generating accurate BLOCKED infrastructure report..."
+            mkdir -p appium-tests/reports
+            node appium-tests/app-e2e-tests.js --blocked-reason "Android emulator runner step finished with outcome=${{ steps.run_appium_suite.outcome }} before Appium could generate the report" || true
+          fi
+
+          if [ ! -f "$REPORT" ]; then
+            echo "ERROR: $REPORT still does not exist!"
+            exit 1
+          fi
+
+          SIZE=$(stat -c%s "$REPORT")
+          echo "Appium Excel report found: $REPORT ($SIZE bytes)"
+          if [ "$SIZE" -le 0 ]; then
+            echo "ERROR: $REPORT is empty (0 bytes)!"
+            exit 1
+          fi
+
+          (
+            cd appium-tests
+            node --input-type=module -e "
+              import ExcelJS from 'exceljs';
+              const wb = new ExcelJS.Workbook();
+              await wb.xlsx.readFile('reports/appium-e2e-report.xlsx');
+              console.log('ExcelJS open verification PASSED. Sheets:', wb.worksheets.map(s => s.name + ':' + s.rowCount + ' rows').join(' | '));
+              if (wb.worksheets.length < 2) throw new Error('Workbook missing expected sheets');
+            "
+          )
 
       - name: Upload Appium Excel Report Artifact
         if: always()
