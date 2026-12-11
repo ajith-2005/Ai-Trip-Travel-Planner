@@ -1,10 +1,13 @@
 /**
- * Appium 2.19 + UiAutomator2 4.2.9 Mobile PWA Capabilities & Environment Configuration
+ * Appium 2.19.0 + UiAutomator2 4.2.9 Mobile PWA Capabilities & Environment Configuration
  *
  * Testing Scope:
  *   Target Type  : Mobile Progressive Web App (PWA)
  *   Application  : AI Smart Travel Planner (React + Vite PWA with manifest.webmanifest)
  *   Engine       : Appium 2.19.0 + UiAutomator2 4.2.9 + Android Emulator Chrome Mobile
+ *   Protocol     : WebDriver Classic ('wdio:enforceWebDriverClassic': true)
+ *                  Disables WebdriverIO v9's default WebDriver BiDi negotiation so Chrome 109
+ *                  and Appium 2.19.0 communicate exclusively over standard W3C Classic HTTP.
  *   Note         : This project is a responsive Web / Mobile PWA (not a native Android APK).
  *                  All tests execute real mobile browser sessions on an Android Emulator
  *                  via Appium WebDriver protocol (no HTTP fetch substitution).
@@ -14,7 +17,7 @@
  */
 
 export const APPIUM_CONFIG = {
-  testingScope: 'Mobile PWA on Android Emulator (Appium 2.19.0 + UiAutomator2 4.2.9 + Chrome Mobile)',
+  testingScope: 'Mobile PWA on Android Emulator (Appium 2.19.0 + UiAutomator2 4.2.9 + Chrome Mobile | WebDriver Classic)',
   hostname: process.env.APPIUM_HOST || '127.0.0.1',
   port: Number(process.env.APPIUM_PORT || 4723),
   path: process.env.APPIUM_PATH || '/',
@@ -27,6 +30,9 @@ export const APPIUM_CONFIG = {
       ? { 'appium:platformVersion': process.env.ANDROID_PLATFORM_VERSION }
       : {}),
     browserName: 'Chrome',
+    // Mandatory for WebdriverIO v9 + Appium 2.19 + Android Chrome 109:
+    // Forces WebDriver Classic protocol and prevents unsupported WebDriver BiDi calls.
+    'wdio:enforceWebDriverClassic': true,
     'appium:newCommandTimeout': 300,
     'appium:autoGrantPermissions': true,
     'appium:ignoreHiddenApiPolicyError': true,

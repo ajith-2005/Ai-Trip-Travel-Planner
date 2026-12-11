@@ -81,7 +81,8 @@ if [ "$APPIUM_READY" -ne 1 ]; then
   exit 1
 fi
 
-echo "[5/6] Executing genuine 319-case Appium Mobile PWA test suite..."
+echo "[5/6] Executing genuine 319-case Appium Mobile PWA test suite (WebDriver Classic)..."
+node -e "import('fs').then(fs => { const pkg = JSON.parse(fs.readFileSync('appium-tests/node_modules/webdriverio/package.json', 'utf8')); console.log('Installed WebdriverIO version:', pkg.version); })" || true
 rm -f appium-tests/reports/appium-e2e-report.xlsx
 set +e
 BASE_URL="$TARGET_APP_URL" \
@@ -93,6 +94,12 @@ TEST_EXIT=$?
 set -e
 
 echo "[6/6] Appium suite finished with exit code: $TEST_EXIT"
+ls -la /tmp/appium-chromedriver || true
+for drv in /tmp/appium-chromedriver/chromedriver*; do
+  if [ -x "$drv" ] && [ ! -d "$drv" ]; then
+    echo "ChromeDriver binary: $drv -> $("$drv" --version 2>/dev/null || true)"
+  fi
+done
 if [ "$TEST_EXIT" -ne 0 ]; then
   echo "=== Last 150 lines of appium-server.log ==="
   tail -n 150 appium-server.log || true

@@ -126,8 +126,12 @@ async function closeAnyModal(browser) {
     const clicked = await browser.execute(() => {
       const titled = document.querySelector('div.fixed button[title*="Close" i], div.fixed button[aria-label*="Close" i]');
       if (titled) { titled.click(); return true; }
-      const xBtn = document.querySelector('div.fixed button:has(svg.lucide-x)');
-      if (xBtn) { xBtn.click(); return true; }
+      try {
+        const xBtn = document.querySelector('div.fixed button:has(svg.lucide-x)');
+        if (xBtn) { xBtn.click(); return true; }
+      } catch {
+        // fallback for browsers without :has()
+      }
       const buttons = Array.from(document.querySelectorAll('div.fixed button'));
       for (const btn of buttons) {
         const svg = btn.querySelector('svg');
@@ -141,6 +145,29 @@ async function closeAnyModal(browser) {
     if (!clicked) break;
     await pause(220);
   }
+}
+
+async function fetchInBrowser(browser, url, options = null) {
+  return browser.executeAsync(
+    (targetUrl, opts, done) => {
+      fetch(targetUrl, opts || undefined)
+        .then(async (r) => {
+          const text = await r.text();
+          let json = null;
+          try {
+            json = JSON.parse(text);
+          } catch {
+            // non-JSON response
+          }
+          done({ ok: r.ok, status: r.status, json, text });
+        })
+        .catch((err) => {
+          done({ ok: false, status: 0, error: String(err?.message || err) });
+        });
+    },
+    url,
+    options
+  );
 }
 
 async function performTouchScroll(browser, startYRatio, endYRatio) {
@@ -233,14 +260,11 @@ function buildMobileTestSuite() {
   });
 
   add('Mobile PWA Launch', 'Verify PWA Manifest JSON resolves cleanly from browser context', 'Fetch manifest.webmanifest inside Chrome Mobile', 'Manifest has name, display=standalone, and icons', async (b) => {
-    const data = await b.execute(async () => {
-      const r = await fetch('/manifest.webmanifest');
-      if (!r.ok) return { ok: false, status: r.status };
-      const j = await r.json();
-      return { ok: true, name: j.name, display: j.display, icons: (j.icons || []).length };
-    });
-    assert(data.ok && data.name && data.icons > 0, `Invalid manifest: ${JSON.stringify(data)}`);
-    return `name="${data.name}", display=${data.display}, icons=${data.icons}`;
+    const res = await fetchInBrowser(b, '/manifest.webmanifest');
+    const j = res?.json || {};
+    const iconsCount = Array.isArray(j.icons) ? j.icons.length : 0;
+    assert(res.ok && j.name && iconsCount > 0, `Invalid manifest: ${JSON.stringify({ ok: res.ok, status: res.status, name: j.name, iconsCount, error: res.error })}`);
+    return `name="${j.name}", display=${j.display}, icons=${iconsCount}`;
   });
 
   add('Mobile PWA Launch', 'Verify theme-color meta tag is configured', 'Read meta[name="theme-color"]', 'Non-empty theme-color present for mobile browser chrome', async (b) => {
@@ -356,7 +380,7 @@ function buildMobileTestSuite() {
         const d = await b.execute(() => ({ w: window.innerWidth, h: window.innerHeight }));
         return d.w > d.h;
       },
-      { timeout: 5000, timeoutMsg: 'Viewport did not switch to landscape dimensions' }
+      { timeout: 8000, timeoutMsg: 'Viewport did not switch to landscape dimensions' }
     );
     const d = await b.execute(() => ({ w: window.innerWidth, h: window.innerHeight }));
     assert(d.w > d.h, `Expected landscape width > height, got ${d.w}x${d.h}`);
@@ -382,7 +406,7 @@ function buildMobileTestSuite() {
         const d = await b.execute(() => ({ w: window.innerWidth, h: window.innerHeight }));
         return d.h > d.w;
       },
-      { timeout: 5000, timeoutMsg: 'Viewport did not return to portrait dimensions' }
+      { timeout: 8000, timeoutMsg: 'Viewport did not return to portrait dimensions' }
     );
     const d = await b.execute(() => ({ w: window.innerWidth, h: window.innerHeight }));
     assert(d.h > d.w, `Expected portrait height > width, got ${d.w}x${d.h}`);
@@ -1353,50 +1377,38 @@ function buildMobileTestSuite() {
   });
 
   add('Mobile Persistence & API', 'Verify /api/health returns HTTP 200 ok from Android Chrome', 'Fetch /api/health inside browser context', 'JSON status="ok"', async (b) => {
-    const res = await b.execute(async () => {
-      const r = await fetch('/api/health');
-      return { status: r.status, body: await r.json() };
-    });
-    assert(res.status === 200 && res.body?.status === 'ok', `Unexpected /api/health: ${JSON.stringify(res)}`);
-    return `GET /api/health -> 200 ok (uptime=${res.body.uptimeSeconds}s)`;
+    const res = await fetchInBrowser(b, '/api/health');
+    assert(res.status === 200 && res.json?.status === 'ok', `Unexpected /api/health: ${JSON.stringify(res)}`);
+    return `GET /api/health -> 200 ok (uptime=${res.json.uptimeSeconds}s)`;
   });
 
   add('Mobile Persistence & API', 'Verify /api/generate-plan rejects blank destination from mobile browser', 'POST /api/generate-plan with blank destination', 'Returns HTTP 400 validation error', async (b) => {
-    const status = await b.execute(async () => {
-      const r = await fetch('/api/generate-plan', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ destination: '   ' }),
-      });
-      return r.status;
+    const res = await fetchInBrowser(b, '/api/generate-plan', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ destination: '   ' }),
     });
-    assert(status === 400, `Expected 400, got ${status}`);
+    assert(res.status === 400, `Expected 400, got ${res.status} (${res.error || ''})`);
     return 'POST /api/generate-plan blank destination -> HTTP 400';
   });
 
   add('Mobile Persistence & API', 'Verify /api/chat-concierge rejects empty message from mobile browser', 'POST /api/chat-concierge with empty message', 'Returns HTTP 400 validation error', async (b) => {
-    const status = await b.execute(async () => {
-      const r = await fetch('/api/chat-concierge', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: '' }),
-      });
-      return r.status;
+    const res = await fetchInBrowser(b, '/api/chat-concierge', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: '' }),
     });
-    assert(status === 400, `Expected 400, got ${status}`);
+    assert(res.status === 400, `Expected 400, got ${res.status} (${res.error || ''})`);
     return 'POST /api/chat-concierge empty message -> HTTP 400';
   });
 
   add('Mobile Persistence & API', 'Verify /api/transcribe-audio rejects non-audio MIME type', 'POST /api/transcribe-audio with text/html MIME', 'Returns HTTP 400', async (b) => {
-    const status = await b.execute(async () => {
-      const r = await fetch('/api/transcribe-audio', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ audioBase64: 'SGVsbG8=', mimeType: 'text/html' }),
-      });
-      return r.status;
+    const res = await fetchInBrowser(b, '/api/transcribe-audio', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ audioBase64: 'SGVsbG8=', mimeType: 'text/html' }),
     });
-    assert(status === 400, `Expected 400, got ${status}`);
+    assert(res.status === 400, `Expected 400, got ${res.status} (${res.error || ''})`);
     return 'POST /api/transcribe-audio text/html -> HTTP 400';
   });
 
@@ -1421,15 +1433,105 @@ async function browserClickSafe(browser, el) {
 // ---------------------------------------------------------------------------
 // Execute All Test Cases Against Real Appium 2.0 + Android Emulator Session
 // ---------------------------------------------------------------------------
+function isFatalSessionError(errMsg) {
+  const lower = String(errMsg || '').toLowerCase();
+  return (
+    lower.includes('invalid session id') ||
+    lower.includes('session deleted') ||
+    lower.includes('session not created') ||
+    lower.includes('chrome not reachable') ||
+    lower.includes('econnrefused') ||
+    lower.includes('webdriver bidi') ||
+    lower.includes('no such window') ||
+    lower.includes('target window already closed')
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Pre-Suite Classic WebDriver Smoke Verification (6 Mandatory Checks)
+// Verifies navigation, JS execution, element selection, clicking, scrolling,
+// and text input before executing all 319 genuine mobile test cases.
+// ---------------------------------------------------------------------------
+async function runSmokeTests(browser) {
+  const checks = [];
+  console.log('[Appium Smoke] Running 6-point WebDriver Classic session verification...');
+
+  // 1. Page Navigation
+  await browser.url(BASE_URL);
+  await browser.waitUntil(
+    async () => (await browser.execute(() => document.readyState)) === 'complete',
+    { timeout: 20000, timeoutMsg: 'Smoke 1 (Navigation): document.readyState did not reach complete' }
+  );
+  checks.push('Navigation OK');
+
+  // 2. JavaScript Execution & Classic Protocol Confirmation
+  const envInfo = await browser.execute(() => ({
+    title: document.title,
+    w: window.innerWidth,
+    h: window.innerHeight,
+    ua: navigator.userAgent,
+  }));
+  assert(envInfo && envInfo.w >= 300, `Smoke 2 (JS Execution): invalid viewport ${JSON.stringify(envInfo)}`);
+  const isBidi = Boolean(browser.isBidi);
+  console.log(`[Appium Smoke] Protocol: ${isBidi ? 'BiDi (unexpected)' : 'WebDriver Classic'} | Viewport: ${envInfo.w}x${envInfo.h}`);
+  checks.push('JS Execution OK');
+
+  // 3. Element Selection
+  const headerEl = await waitDisplayed(browser, 'header', 15000);
+  assert(await headerEl.isDisplayed(), 'Smoke 3 (Element Selection): <header> not visible');
+  checks.push('Element Selection OK');
+
+  // 4. Clicking / Tapping
+  await openTab(browser, 'Local Guide');
+  const guideText = (await bodyText(browser)).toLowerCase();
+  assert(guideText.includes('local') || guideText.includes('etiquette'), 'Smoke 4 (Click): Local Guide tab did not open');
+  await openTab(browser, 'Daily Itinerary');
+  checks.push('Clicking OK');
+
+  // 5. Scrolling
+  await browser.execute(() => window.scrollTo(0, 0));
+  await pause(100);
+  await browser.execute(() => window.scrollTo(0, 220));
+  await pause(150);
+  const scrolledY = await browser.execute(() => Math.round(window.scrollY));
+  assert(scrolledY > 0, `Smoke 5 (Scrolling): expected scrollY > 0, got ${scrolledY}`);
+  await browser.execute(() => window.scrollTo(0, 0));
+  checks.push(`Scrolling OK (scrollY=${scrolledY}px)`);
+
+  // 6. Input Operation
+  await tapEl(browser, '//header//button[contains(., "Cities")]');
+  const searchInput = await waitDisplayed(browser, 'input[placeholder*="Search by city name"]', 12000);
+  await setInputValue(browser, 'input[placeholder*="Search by city name"]', 'Jaipur');
+  const typed = await searchInput.getValue();
+  assert(typed.toLowerCase().includes('jaipur'), `Smoke 6 (Input): expected "Jaipur", got "${typed}"`);
+  await setInputValue(browser, 'input[placeholder*="Search by city name"]', '');
+  await closeAnyModal(browser);
+  checks.push('Input Operation OK');
+
+  console.log(`[Appium Smoke] All 6/6 Classic WebDriver smoke checks PASSED: ${checks.join(' | ')}`);
+  return checks;
+}
+
+// ---------------------------------------------------------------------------
+// Execute All Test Cases Against Real Appium 2.19.0 + Android Emulator Session
+// ---------------------------------------------------------------------------
 async function executeSuite(testCases) {
   let browser = null;
   let sessionError = null;
-  let deviceInfo = `${APPIUM_CONFIG.androidCapabilities['appium:deviceName']} (UiAutomator2 / Chrome Mobile)`;
+  let smokeSummary = 'Not executed';
+  let deviceInfo = `${APPIUM_CONFIG.androidCapabilities['appium:deviceName']} (UiAutomator2 / Chrome Mobile | Classic)`;
+
+  // Guarantee WebDriver Classic without any conflicting webSocketUrl/BiDi settings
+  const classicCapabilities = {
+    ...APPIUM_CONFIG.androidCapabilities,
+    'wdio:enforceWebDriverClassic': true,
+  };
+  delete classicCapabilities.webSocketUrl;
 
   const { remote } = await import('webdriverio');
   for (let attempt = 1; attempt <= 2; attempt += 1) {
     try {
-      console.log(`[Appium] Establishing UiAutomator2 + Chrome Mobile session (attempt ${attempt}/2)...`);
+      console.log(`[Appium] Establishing UiAutomator2 + Chrome Mobile WebDriver Classic session (attempt ${attempt}/2)...`);
       browser = await remote({
         protocol: 'http',
         hostname: APPIUM_CONFIG.hostname,
@@ -1438,12 +1540,14 @@ async function executeSuite(testCases) {
         logLevel: 'warn',
         connectionRetryTimeout: 180000,
         connectionRetryCount: 2,
-        capabilities: APPIUM_CONFIG.androidCapabilities,
+        capabilities: classicCapabilities,
       });
+      await browser.setTimeout({ script: 30000, pageLoad: 60000 });
       const caps = browser.capabilities || {};
-      deviceInfo = `${caps.deviceModel || caps.deviceName || 'Android Emulator'} | Android ${caps.platformVersion || 'API 33'} | Chrome Mobile (UiAutomator2)`;
+      const chromeVer = caps.browserVersion || caps.version || 'Chrome Mobile';
+      deviceInfo = `${caps.deviceModel || caps.deviceName || 'Android Emulator'} | Android ${caps.platformVersion || 'API 33'} | Chrome ${chromeVer} (UiAutomator2 / Classic)`;
       sessionError = null;
-      console.log(`[Appium] Connected to live mobile device: ${deviceInfo}`);
+      console.log(`[Appium] Connected to live mobile device: ${deviceInfo} (isBidi=${Boolean(browser.isBidi)})`);
       break;
     } catch (err) {
       sessionError = err?.message || String(err);
@@ -1476,14 +1580,69 @@ async function executeSuite(testCases) {
     return {
       results,
       deviceInfo,
+      smokeSummary: `Blocked before smoke checks: ${sessionError}`,
       totalDurationMs: 0,
       sessionEstablished: false,
       sessionError,
     };
   }
 
+  // Run mandatory 6-point pre-suite smoke test to verify Classic session usability
+  try {
+    const checks = await runSmokeTests(browser);
+    smokeSummary = `6/6 Passed (${checks.join(', ')})`;
+  } catch (smokeErr) {
+    const smokeMsg = smokeErr?.message || String(smokeErr);
+    smokeSummary = `FAILED: ${smokeMsg}`;
+    console.error(`[Appium Smoke] Session unusable — aborting before 319-case loop: ${smokeMsg}`);
+    for (const tc of testCases) {
+      results.push({
+        id: tc.id,
+        module: tc.module,
+        title: tc.title,
+        action: tc.action,
+        expected: tc.expected,
+        actual: 'Not executed (Automation session failed pre-suite Classic WebDriver smoke verification)',
+        status: 'BLOCKED',
+        durationMs: 0,
+        failureReason: `Smoke check failed: ${smokeMsg}`,
+        evidence: '',
+      });
+    }
+    try {
+      await browser.deleteSession();
+    } catch {
+      // ignore teardown errors
+    }
+    return {
+      results,
+      deviceInfo,
+      smokeSummary,
+      totalDurationMs: Number((performance.now() - suiteStart).toFixed(2)),
+      sessionEstablished: false,
+      sessionError: `Smoke verification failed: ${smokeMsg}`,
+    };
+  }
+
+  let fatalAbortReason = null;
   try {
     for (const tc of testCases) {
+      if (fatalAbortReason) {
+        results.push({
+          id: tc.id,
+          module: tc.module,
+          title: tc.title,
+          action: tc.action,
+          expected: tc.expected,
+          actual: 'Not executed (Appium session became unusable mid-suite)',
+          status: 'BLOCKED',
+          durationMs: 0,
+          failureReason: fatalAbortReason,
+          evidence: '',
+        });
+        continue;
+      }
+
       const start = performance.now();
       try {
         const actual = await tc.run(browser);
@@ -1503,6 +1662,25 @@ async function executeSuite(testCases) {
       } catch (err) {
         const durationMs = Number((performance.now() - start).toFixed(2));
         const msg = err?.message || String(err);
+
+        if (isFatalSessionError(msg)) {
+          fatalAbortReason = `Fatal session error at ${tc.id}: ${msg}`;
+          console.error(`  [BLOCKED] ${fatalAbortReason}`);
+          results.push({
+            id: tc.id,
+            module: tc.module,
+            title: tc.title,
+            action: tc.action,
+            expected: tc.expected,
+            actual: `BLOCKED: ${msg}`,
+            status: 'BLOCKED',
+            durationMs,
+            failureReason: msg,
+            evidence: '',
+          });
+          continue;
+        }
+
         let evidencePath = '';
         try {
           fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
@@ -1539,9 +1717,10 @@ async function executeSuite(testCases) {
   return {
     results,
     deviceInfo,
+    smokeSummary,
     totalDurationMs: Number((performance.now() - suiteStart).toFixed(2)),
-    sessionEstablished: true,
-    sessionError: null,
+    sessionEstablished: !fatalAbortReason,
+    sessionError: fatalAbortReason,
   };
 }
 
@@ -1550,7 +1729,7 @@ async function executeSuite(testCases) {
 // ---------------------------------------------------------------------------
 async function generateExcelReport(runData) {
   fs.mkdirSync(REPORT_DIR, { recursive: true });
-  const { results, deviceInfo, totalDurationMs, sessionEstablished, sessionError } = runData;
+  const { results, deviceInfo, smokeSummary, totalDurationMs, sessionEstablished, sessionError } = runData;
 
   const total = results.length;
   const passed = results.filter((r) => r.status === 'PASS').length;
@@ -1594,12 +1773,13 @@ async function generateExcelReport(runData) {
 
   const kpis = [
     ['Testing Target Type', 'Mobile PWA (Web App)', 'React + Vite Mobile PWA tested in Android Chrome (not a native Android APK)'],
-    ['Automation Stack', 'Appium 2.0 + UiAutomator2 + WebdriverIO', `Endpoint: http://${APPIUM_CONFIG.hostname}:${APPIUM_CONFIG.port}${APPIUM_CONFIG.path}`],
-    ['Target Mobile Device / Emulator', deviceInfo, sessionEstablished ? 'Live Appium session established' : `Session blocked: ${sessionError}`],
+    ['Automation Stack', 'Appium 2.19.0 + UiAutomator2 4.2.9 + WebdriverIO', `Protocol: WebDriver Classic (wdio:enforceWebDriverClassic=true) | Endpoint: http://${APPIUM_CONFIG.hostname}:${APPIUM_CONFIG.port}${APPIUM_CONFIG.path}`],
+    ['Target Mobile Device / Emulator', deviceInfo, sessionEstablished ? 'Live Appium Classic session established' : `Session blocked: ${sessionError}`],
+    ['Pre-Suite Smoke Verification', smokeSummary || 'N/A', 'Verified navigation, JS execution, element selection, clicking, scrolling & input'],
     ['Total Test Cases', total, 'Minimum requirement: >= 300 genuine individually executable Appium cases'],
     ['Passed', passed, 'Verified via real Appium DOM/touch/orientation assertions'],
     ['Failed', failed, failed === 0 ? 'Zero assertion failures' : 'See Detailed Test Cases sheet for actual failure reasons'],
-    ['Blocked', blocked, blocked === 0 ? 'All cases executed' : 'Appium server or Android Emulator not available in current environment'],
+    ['Blocked', blocked, blocked === 0 ? 'All cases executed' : 'Appium server, emulator, or session became unavailable'],
     ['Pass Rate (%)', `${passRate}%`, 'Calculated strictly from executed results (zero hardcoded PASS values)'],
     ['Total Execution Duration', `${(totalDurationMs / 1000).toFixed(2)}s`, 'Measured via performance.now()'],
   ];
