@@ -19,10 +19,34 @@ const isProduction = process.env.NODE_ENV === 'production';
 app.disable('x-powered-by');
 
 // Security headers (omitting X-Frame-Options to preserve iframe embedding)
-app.use((_req, res, next) => {
+app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('Permissions-Policy', 'geolocation=(self), microphone=(self), camera=()');
+
+  // Strict CORS policy: never emit wildcard '*'; allow only configured origin or same localhost origin
+  const origin = req.headers.origin;
+  if (origin) {
+    res.setHeader('Vary', 'Origin');
+    const configuredOrigins = (process.env.CORS_ALLOWED_ORIGINS || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const localDefaultOrigins = [
+      `http://localhost:${PORT}`,
+      `http://127.0.0.1:${PORT}`,
+      `http://10.0.2.2:${PORT}`,
+    ];
+    if (localDefaultOrigins.includes(origin) || configuredOrigins.includes(origin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    }
+    if (req.method === 'OPTIONS' && req.path.startsWith('/api/')) {
+      res.status(204).end();
+      return;
+    }
+  }
   next();
 });
 
@@ -1104,6 +1128,29 @@ Output JSON only:
   } catch (err) {
     res.status(500).json({ error: 'Failed to generate alternative activity' });
   }
+});
+
+// Clean JSON 404 for unknown API routes
+app.all('/api/*', (_req: Request, res: Response) => {
+  res.status(404).json({ error: 'API endpoint not found' });
+});
+
+// Sanitized Express error handler (handles malformed JSON 400 and oversized body 413 without leaking stack traces)
+app.use((err: any, _req: Request, res: Response, next: express.NextFunction) => {
+  if (!err) {
+    next();
+    return;
+  }
+  if (err.type === 'entity.too.large' || err.status === 413) {
+    res.status(413).json({ error: 'Request payload exceeds maximum allowed size' });
+    return;
+  }
+  if (err instanceof SyntaxError && (err as any).status === 400 && 'body' in err) {
+    res.status(400).json({ error: 'Malformed JSON request body' });
+    return;
+  }
+  console.error('Unhandled server error:', err?.message || err);
+  res.status(500).json({ error: 'Internal server error' });
 });
 
 // Configure Vite or Static Files

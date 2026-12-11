@@ -1,30 +1,23 @@
-# AI Smart Travel Planner — Local Windows & Full-Stack Setup Guide
+# AI Smart Travel Planner — Local Windows, Full-Stack & Automated QA Guide
 
 An intelligent multi-day travel planner with Indian Rupee (₹) daily budgets, interactive Leaflet route maps, 5-day weather forecasts, origin-to-destination intercity transit calculator (Flight, Train, Bus, Car, Bike), curated famous places, packing checklist, expense tracker, PWA offline support, AI Concierge chat, voice transcription, and live voice concierge.
 
----
-
-## Exact Localhost URL
-
-Once running, open your browser to:
-
-```text
-http://localhost:3000
-```
-
-- Health Check Endpoint: `http://localhost:3000/api/health`
-- Live Voice WebSocket Endpoint: `ws://localhost:3000/api/live-concierge`
+- **GitHub Repository**: `https://github.com/ajith-2005/AI-Smart-Travel_Planner-.git`
+- **Localhost URL**: `http://localhost:3000`
+- **Health Check Endpoint**: `http://localhost:3000/api/health`
+- **Live Voice WebSocket Endpoint**: `ws://localhost:3000/api/live-concierge`
 
 ---
 
 ## Required Software & Versions
 
-| Software | Required Version | Download Link |
+| Software | Required Version | Purpose |
 |---|---|---|
-| **Node.js** | v18.18+, **v20 LTS** (recommended), or v22 LTS | https://nodejs.org/ |
-| **npm** | v9+ (bundled automatically with Node.js) | Included with Node.js |
-| **Web Browser** | Chrome 110+, Edge 110+, or Firefox 115+ | — |
-| **Git** *(optional)* | v2.40+ (for pushing to GitHub) | https://git-scm.com/ |
+| **Node.js** | v18.18+, **v20 LTS** (recommended), or v22 LTS | Runs Express backend, Vite frontend, and all test scripts |
+| **npm** | v9+ (bundled with Node.js) | Dependency management |
+| **Google Chrome** | Latest stable (120+) | Local app usage & Selenium WebDriver E2E tests |
+| **Android Studio / Emulator + Appium 2.0** *(for local Appium runs)* | Android API 33+, Appium 2.x, UiAutomator2 driver | Running Mobile PWA Appium tests locally (automated automatically in GitHub Actions) |
+| **Git** | v2.40+ | Pushing code to GitHub |
 
 ---
 
@@ -32,11 +25,11 @@ http://localhost:3000
 
 | Service | Required? | Purpose | Setup |
 |---|---|---|---|
-| **Google Gemini API (`GEMINI_API_KEY`)** | Optional (Recommended) | Enables live AI trip generation, AI Concierge chat, activity swap, voice transcription, and live voice. Without a key, the built-in verified travel engine fallback works locally out of the box. | Create a key at https://aistudio.google.com/apikey and set `GEMINI_API_KEY=...` inside `.env`. |
-| **OpenStreetMap & Nominatim** | Automatic (Free, no key) | Map tiles (`Leaflet`) and geocoding fallback for custom destinations. | No configuration required; requires internet connection. |
+| **Google Gemini API (`GEMINI_API_KEY`)** | Optional (Recommended) | Enables live AI trip generation, AI Concierge chat, activity swap, voice transcription, and live voice. Without a key, the built-in verified local travel engine works cleanly without external paid API calls. | Create a key at https://aistudio.google.com/apikey and set `GEMINI_API_KEY=...` inside `.env` (never commit `.env`). |
+| **OpenStreetMap & Nominatim** | Automatic (Free, no key) | Map tiles (`Leaflet`) and geocoding fallback for custom destinations. | No configuration required. |
 | **Open-Meteo Weather API** | Automatic (Free, no key) | Live 5-day destination weather forecasts (gracefully falls back when offline). | No configuration required. |
 
-> **Data Persistence**: Saved trips, packing checklist state, and logged expenses are stored locally in the browser (`localStorage`), so no external database installation is required.
+> **Data Persistence**: Saved trips, packing checklist state, and logged expenses are stored locally in browser `localStorage`, so no external database installation is required.
 
 ---
 
@@ -44,17 +37,17 @@ http://localhost:3000
 
 ### Option A — Automatic 2-Step Launch (`setup.bat` & `start.bat`)
 
-1. Extract the downloaded ZIP file (for example, to `C:\AI_Smart_Travel_Planer`).
-2. Open **Command Prompt (CMD)** (`Win + R` → type `cmd` → press Enter) and navigate into the extracted folder:
+1. Extract or clone the repository (for example, to `C:\AI-Smart-Travel_Planner-`).
+2. Open **Command Prompt (CMD)** (`Win + R` → type `cmd` → press Enter) and navigate into the project folder:
    ```cmd
-   cd /d C:\AI_Smart_Travel_Planer
+   cd /d C:\AI-Smart-Travel_Planner-
    ```
 3. Run the automated setup script once:
    ```cmd
    setup.bat
    ```
    This verifies Node.js/npm, creates `.env` from `.env.example`, installs all dependencies (`npm install`), checks TypeScript, and builds the frontend bundle.
-4. *(Optional)* Open `.env` in Notepad and add your `GEMINI_API_KEY` if you want live Gemini AI responses:
+4. *(Optional)* Open `.env` in Notepad to add your `GEMINI_API_KEY`:
    ```cmd
    notepad .env
    ```
@@ -62,12 +55,12 @@ http://localhost:3000
    ```cmd
    start.bat
    ```
-   Your default browser will open automatically to **`http://localhost:3000`**. Press `Ctrl + C` in CMD to stop the server.
+   Your default browser opens automatically to **`http://localhost:3000`**. Press `Ctrl + C` in CMD to stop the server.
 
 ### Option B — Manual Windows CMD Commands
 
 ```cmd
-cd /d C:\AI_Smart_Travel_Planer
+cd /d C:\AI-Smart-Travel_Planner-
 npm install
 copy .env.example .env
 npm run build
@@ -83,50 +76,68 @@ npm start
 
 ---
 
-## Available npm Scripts
+## Four Automated Testing Suites & Excel Reports
 
-| Command | Description |
-|---|---|
-| `npm run dev` | Starts the Express backend + Vite frontend dev server on `http://localhost:3000`. |
-| `npm run build` | Compiles production frontend & PWA bundle into `dist/`. |
-| `npm start` | Starts the server (`tsx server.ts`). Set `NODE_ENV=production` to serve compiled `dist/`. |
-| `npm run lint` | Runs strict TypeScript validation (`tsc --noEmit`). |
-| `npm run test:selenium` | Runs Selenium Web E2E suite (320 cases) → `selenium-tests/reports/selenium-e2e-report.xlsx`. |
-| `npm run test:appium` | Runs Appium Mobile/PWA E2E suite (320 cases) → `appium-tests/reports/appium-e2e-report.xlsx`. |
-| `npm run test:security` | Runs backend security audit → `security-tests/reports/security-assessment-report.xlsx`. |
-| `npm run test:load` | Runs 100-VU 1-minute baseline load test → `load-tests/reports/baseline-load-test-report.xlsx`. |
-| `npm run test:all` | Runs all four test suites sequentially against `http://localhost:3000`. |
+All four suites follow strict engineering integrity: **zero hardcoded PASS values, zero artificial durations, zero HTTP substitution for Selenium/Appium, and honest non-zero exit codes whenever tests or performance SLAs fail**.
+
+| # | Test Suite | Entry File | Scope & Execution Engine | Generated Excel Report |
+|---|---|---|---|---|
+| **1** | **Selenium Web E2E** | `selenium-tests/tests/login-tests.js` | **314** genuine individually executable Selenium WebDriver tests in real Google Chrome covering all UI modules, forms, Leaflet map, trip generation, itinerary, route planner, packing CRUD, budget CRUD, local guide, AI concierge, export, validation, and XSS escaping. | `selenium-tests/reports/selenium-e2e-report.xlsx` |
+| **2** | **Appium Mobile PWA E2E** | `appium-tests/app-e2e-tests.js` | **315** genuine individually executable Appium 2.0 + UiAutomator2 + WebdriverIO tests running against the **Mobile PWA in Android Emulator Chrome Mobile** (not a native Android APK). Covers PWA manifest, mobile viewport, W3C touch scrolling, portrait/landscape orientation, touch map controls, forms, packing/budget CRUD, and persistence. | `appium-tests/reports/appium-e2e-report.xlsx` |
+| **3** | **Backend Security Assessment** | `security-tests/security-audit.js` | Defensive local OWASP Top 10 / API Security Top 10 audit: 17 static controls, 15 live HTTP runtime probes (headers, strict CORS, input validation, 413 DoS cap, malformed JSON 400, 404 JSON, real HTTP 429 rate-limit burst, secret boundary), plus live `npm audit --omit=dev --json` and full `npm audit --json`. | `security-tests/reports/security-assessment-report.xlsx` |
+| **4** | **Baseline Load Test** | `load-tests/baseline-load-test.js` | Genuine **100 concurrent virtual users continuously for 60 seconds** across 6 endpoints (`GET /api/health`, `GET /`, `GET /manifest.webmanifest`, `POST /api/generate-plan`, `POST /api/chat-concierge`, `POST /api/regenerate-activity`) using the isolated local engine (zero external paid API calls). Records Total Requests, RPS, Error %, Min/Avg/P50/P90/P95/P99/Max latency, endpoint breakdown, per-second time series, and per-VU metrics with strict SLA enforcement. | `load-tests/reports/baseline-load-test-report.xlsx` |
+
+### Running Tests Locally (Windows CMD)
+
+Start the app server in Terminal 1 (`npm run build && set NODE_ENV=production && set GEMINI_API_KEY= && npm start`), then in Terminal 2:
+
+```cmd
+:: 1. Selenium Web E2E (requires Google Chrome installed locally)
+cd selenium-tests && npm install && cd ..
+npm run test:selenium
+
+:: 2. Appium Mobile PWA E2E (requires Android Emulator + Appium 2 server running on port 4723)
+cd appium-tests && npm install && cd ..
+set BASE_URL=http://10.0.2.2:3000
+npm run test:appium
+
+:: 3. Backend Security Assessment (run with default API_RATE_LIMIT_MAX=60)
+npm run test:security
+
+:: 4. Baseline Load Test (100 VUs x 60s; run server with API_RATE_LIMIT_MAX=100000 & GEMINI_API_KEY=)
+npm run test:load
+```
+
+---
+
+## Running All 4 Suites & Downloading Excel Reports in GitHub Actions
+
+1. Ensure your GitHub repository is named **`AI-Smart-Travel_Planner-`** (`https://github.com/ajith-2005/AI-Smart-Travel_Planner-`).
+   - If your linked repository currently has a different name, go to **GitHub → Settings → General → Repository name**, rename it to `AI-Smart-Travel_Planner-`, and push this project.
+2. Push your code (or open the **Actions** tab → **Full QA, Security & Load Test Suite** → click **Run workflow**).
+3. GitHub Actions automatically runs all 4 genuine test suites in parallel:
+   - `Selenium Web E2E Tests (314 Cases)` (real Google Chrome)
+   - `Appium Mobile PWA E2E Tests (315 Cases)` (real Android API 33 Emulator + Appium 2.0 + UiAutomator2)
+   - `Backend Security Assessment` (static + live runtime probes + `npm audit`)
+   - `Baseline Load Test (100 VUs / 60s)` (100 concurrent VUs across all 6 endpoints)
+4. Scroll to the **Artifacts** section at the bottom of the completed workflow run to download:
+   - `selenium-e2e-excel-report` → `selenium-e2e-report.xlsx`
+   - `appium-e2e-excel-report` → `appium-e2e-report.xlsx`
+   - `backend-security-excel-report` → `security-assessment-report.xlsx`
+   - `baseline-load-test-excel-report` → `baseline-load-test-report.xlsx`
+   - **`all-test-excel-reports`** → Single ZIP bundle containing all four `.xlsx` Excel reports!
 
 ---
 
 ## Complete File & Folder Verification Checklist
 
-- **Root Configuration & Windows Launchers**
-  - `setup.bat` — Automated Windows CMD dependency installer & build validator
-  - `start.bat` — Automated Windows CMD server starter (opens `http://localhost:3000`)
-  - `run_localhost.bat` / `run_localhost.sh` — Legacy quick-start scripts (Windows / macOS & Linux)
-  - `package.json` & `package-lock.json` — Complete runtime & dev dependency manifests (conflict-free)
-  - `.env.example` — Template for `GEMINI_API_KEY`, `PORT`, `APP_URL`, `API_RATE_LIMIT_MAX`
-  - `.gitignore` — Git ignore rules for `node_modules/`, `dist/`, `.env`
-  - `vite.config.ts` — Vite 8 + React + Tailwind v4 + `vite-plugin-pwa` build configuration
-  - `tsconfig.json` — TypeScript configuration
-  - `index.html` — HTML entry point, Leaflet CSS, PWA manifest & meta tags
-  - `metadata.json` — Application metadata
-  - `README.md` — Complete setup, API, and testing documentation
-- **Backend Server**
-  - `server.ts` — Full Express + TypeScript + WebSocket backend (`/api/health`, `/api/generate-plan`, `/api/chat-concierge`, `/api/regenerate-activity`, `/api/transcribe-audio`, `/api/live-concierge`) with rate limiting, security headers, caching, and fallback travel engine
-- **Frontend Source (`src/`)**
-  - `src/main.tsx`, `src/App.tsx`, `src/index.css`, `src/types.ts`
-  - `src/components/` (18 components): `Header.tsx`, `ItineraryView.tsx`, `InteractiveMap.tsx`, `TransitBreakdownView.tsx`, `PackingListView.tsx`, `BudgetView.tsx`, `LocalGuideView.tsx`, `TripGeneratorModal.tsx`, `CityExplorerModal.tsx`, `ExportModal.tsx`, `AIConciergeDrawer.tsx`, `LiveVoiceModal.tsx`, `AudioTranscriberModal.tsx`, `VoiceMicButton.tsx`, `FamousPlacesSection.tsx`, `WeatherWidget.tsx`, `PWAInstallButton.tsx`, `OfflineIndicator.tsx`
-  - `src/data/`: `cities.ts`, `famousPlaces.ts`
-  - `src/hooks/`: `useOnlineStatus.ts`, `usePWAInstall.ts`
-  - `src/utils/`: `pricing.ts`, `storage.ts`, `transitCalculator.ts`, `weatherService.ts`, `audioService.ts`
-- **Public & PWA Static Assets (`public/`)**
-  - `public/icon.svg`, `public/apple-touch-icon.png`, `public/pwa-192x192.png`, `public/pwa-512x512.png`, `public/pwa-maskable-512x512.png`, `public/assets/`
-- **Automated Test Suites, Excel Reports & CI/CD**
-  - GitHub Repository: `https://github.com/ajith-2005/AI-Smart-Travel_Planner-.git`
+- **Root & Windows Launchers**: `setup.bat`, `start.bat`, `run_localhost.bat`, `run_localhost.sh`, `package.json`, `package-lock.json`, `.env.example`, `.gitignore`, `vite.config.ts`, `tsconfig.json`, `index.html`, `metadata.json`, `README.md`
+- **Backend Server**: `server.ts`
+- **Frontend (`src/`)**: `main.tsx`, `App.tsx`, `index.css`, `types.ts`, `src/components/` (18 components), `src/data/` (`cities.ts`, `famousPlaces.ts`), `src/hooks/` (`useOnlineStatus.ts`, `usePWAInstall.ts`), `src/utils/` (`pricing.ts`, `storage.ts`, `transitCalculator.ts`, `weatherService.ts`, `audioService.ts`)
+- **Public & PWA Assets (`public/`)**: `icon.svg`, `apple-touch-icon.png`, `pwa-192x192.png`, `pwa-512x512.png`, `pwa-maskable-512x512.png`, `public/assets/`
+- **Automated Testing & CI/CD**:
   - `selenium-tests/tests/login-tests.js`, `selenium-tests/package.json`, `selenium-tests/reports/selenium-e2e-report.xlsx`
   - `appium-tests/app-e2e-tests.js`, `appium-tests/appium.config.js`, `appium-tests/package.json`, `appium-tests/reports/appium-e2e-report.xlsx`
   - `security-tests/security-audit.js`, `security-tests/package.json`, `security-tests/reports/security-assessment-report.xlsx`
   - `load-tests/baseline-load-test.js`, `load-tests/package.json`, `load-tests/reports/baseline-load-test-report.xlsx`
-  - `.github/workflows/full-test-suite.yml` — GitHub Actions CI running all 4 suites and uploading downloadable `.xlsx` report artifacts
+  - `.github/workflows/full-test-suite.yml`

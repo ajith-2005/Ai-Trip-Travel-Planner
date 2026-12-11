@@ -1,35 +1,44 @@
 /**
- * Appium 2.0 Capabilities & Device Configuration
- * Supports Android (UiAutomator2 + Chrome/PWA) and iOS (XCUITest + Safari/PWA).
+ * Appium 2.0 Mobile PWA Capabilities & Environment Configuration
+ *
+ * Testing Scope:
+ *   Target Type  : Mobile Progressive Web App (PWA)
+ *   Application  : AI Smart Travel Planner (React + Vite PWA with manifest.webmanifest)
+ *   Engine       : Appium 2.0 + UiAutomator2 Driver + Android Emulator Chrome Mobile
+ *   Note         : This project is a responsive Web / Mobile PWA (not a native Android APK).
+ *                  All tests execute real mobile browser sessions on an Android Emulator
+ *                  via Appium WebDriver protocol (no HTTP fetch substitution).
  */
 
 export const APPIUM_CONFIG = {
+  testingScope: 'Mobile PWA on Android Emulator (Appium 2.0 + UiAutomator2 + Chrome Mobile)',
   hostname: process.env.APPIUM_HOST || '127.0.0.1',
   port: Number(process.env.APPIUM_PORT || 4723),
   path: process.env.APPIUM_PATH || '/',
-  appUrl: (process.env.BASE_URL || 'http://localhost:3000').replace(/\/+$/, ''),
+  // Inside Android Emulator, the host machine's localhost:3000 is reachable at 10.0.2.2:3000
+  appUrl: (process.env.BASE_URL || 'http://10.0.2.2:3000').replace(/\/+$/, ''),
   androidCapabilities: {
     platformName: 'Android',
     'appium:automationName': 'UiAutomator2',
-    'appium:deviceName': process.env.ANDROID_DEVICE_NAME || 'Pixel_7_API_34',
-    'appium:platformVersion': process.env.ANDROID_PLATFORM_VERSION || '14.0',
+    'appium:deviceName': process.env.ANDROID_DEVICE_NAME || 'Android Emulator',
+    ...(process.env.ANDROID_PLATFORM_VERSION
+      ? { 'appium:platformVersion': process.env.ANDROID_PLATFORM_VERSION }
+      : {}),
     browserName: 'Chrome',
-    'appium:newCommandTimeout': 120,
+    'appium:newCommandTimeout': 240,
     'appium:autoGrantPermissions': true,
+    'appium:adbExecTimeout': 60000,
+    'appium:uiautomator2ServerInstallTimeout': 60000,
+    'appium:uiautomator2ServerLaunchTimeout': 60000,
+    'appium:chromedriverAutodownload': true,
+    'goog:chromeOptions': {
+      args: [
+        '--no-first-run',
+        '--disable-fre',
+        '--disable-popup-blocking',
+        '--disable-notifications',
+        '--disable-translate',
+      ],
+    },
   },
-  iosCapabilities: {
-    platformName: 'iOS',
-    'appium:automationName': 'XCUITest',
-    'appium:deviceName': process.env.IOS_DEVICE_NAME || 'iPhone 15',
-    'appium:platformVersion': process.env.IOS_PLATFORM_VERSION || '17.4',
-    browserName: 'Safari',
-    'appium:newCommandTimeout': 120,
-  },
-  deviceMatrix: [
-    { name: 'Google Pixel 8', os: 'Android 14', viewport: '412x915' },
-    { name: 'Samsung Galaxy S24', os: 'Android 14', viewport: '360x780' },
-    { name: 'OnePlus 12', os: 'Android 14', viewport: '412x915' },
-    { name: 'iPhone 15 Pro', os: 'iOS 17.4', viewport: '393x852' },
-    { name: 'iPad Air', os: 'iPadOS 17.4', viewport: '820x1180' },
-  ],
 };

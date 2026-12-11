@@ -19,15 +19,15 @@ permissions:
 
 env:
   NODE_VERSION: '20'
-  BASE_URL: 'http://localhost:3000'
 
 jobs:
   # ---------------------------------------------------------------------------
-  # 1. Selenium Web Frontend E2E Tests (320 Test Cases -> Excel Report)
+  # 1. Selenium Web Frontend E2E Tests (314 Genuine Chrome WebDriver Cases)
   # ---------------------------------------------------------------------------
   selenium-web-e2e:
-    name: Selenium Web E2E Tests (320 Cases)
+    name: Selenium Web E2E Tests (314 Cases)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -37,21 +37,26 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
 
-      - name: Install application dependencies
-        run: npm install
+      - name: Verify Google Chrome installation
+        run: google-chrome --version
 
-      - name: Install Selenium test dependencies
+      - name: Install application dependencies
+        run: npm ci
+
+      - name: Install Selenium WebDriver dependencies
         working-directory: selenium-tests
         run: npm install
 
-      - name: Build application
+      - name: Build production bundle
         run: npm run build
 
-      - name: Start server in background and wait for health check
+      - name: Start isolated local app server & wait for health check
         env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          NODE_ENV: production
+          GEMINI_API_KEY: ''
+          API_RATE_LIMIT_MAX: '1000'
         run: |
-          nohup env NODE_ENV=production npm start > server.log 2>&1 < /dev/null &
+          nohup npm start > server-selenium.log 2>&1 < /dev/null &
           for i in $(seq 1 30); do
             if curl -sf http://localhost:3000/api/health > /dev/null; then
               echo "Server is healthy!"
@@ -59,11 +64,11 @@ jobs:
             fi
             sleep 1
           done
-          cat server.log || true
+          cat server-selenium.log || true
           echo "Server failed to start"
           exit 1
 
-      - name: Run Selenium E2E Tests & Generate Excel Report
+      - name: Run Genuine Selenium WebDriver E2E Suite & Generate Excel Report
         env:
           BASE_URL: http://localhost:3000
           HEADLESS: 'true'
@@ -79,11 +84,13 @@ jobs:
           retention-days: 30
 
   # ---------------------------------------------------------------------------
-  # 2. Appium Mobile / PWA Frontend E2E Tests (320 Test Cases -> Excel Report)
+  # 2. Appium Mobile PWA E2E Tests (315 Genuine Android Emulator Cases)
+  #    Scope: Mobile PWA in Chrome Mobile via Appium 2.0 + UiAutomator2
   # ---------------------------------------------------------------------------
   appium-mobile-e2e:
-    name: Appium Mobile E2E Tests (320 Cases)
+    name: Appium Mobile PWA E2E Tests (315 Cases)
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -93,21 +100,36 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
 
+      - name: Enable KVM for hardware-accelerated Android Emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm || true
+          sudo chmod a+rwx /dev/kvm || true
+
       - name: Install application dependencies
-        run: npm install
+        run: npm ci
 
       - name: Install Appium test dependencies
         working-directory: appium-tests
         run: npm install
 
-      - name: Build application
+      - name: Install Appium 2.0 & UiAutomator2 driver
+        run: |
+          npm install -g appium@2
+          appium driver install uiautomator2
+          appium --version
+
+      - name: Build production bundle
         run: npm run build
 
-      - name: Start server in background and wait for health check
+      - name: Start isolated local app server & wait for health check
         env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          NODE_ENV: production
+          GEMINI_API_KEY: ''
+          API_RATE_LIMIT_MAX: '1000'
         run: |
-          nohup env NODE_ENV=production npm start > server.log 2>&1 < /dev/null &
+          nohup npm start > server-appium.log 2>&1 < /dev/null &
           for i in $(seq 1 30); do
             if curl -sf http://localhost:3000/api/health > /dev/null; then
               echo "Server is healthy!"
@@ -115,14 +137,31 @@ jobs:
             fi
             sleep 1
           done
-          cat server.log || true
+          cat server-appium.log || true
           echo "Server failed to start"
           exit 1
 
-      - name: Run Appium Mobile E2E Tests & Generate Excel Report
-        env:
-          BASE_URL: http://localhost:3000
-        run: node appium-tests/app-e2e-tests.js
+      - name: Boot Android Emulator, Start Appium Server & Run Genuine 315 Mobile PWA Tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          disable-animations: true
+          script: |
+            set -e
+            adb devices
+            nohup appium --address 127.0.0.1 --port 4723 --allow-insecure chromedriver_autodownload > appium-server.log 2>&1 < /dev/null &
+            for i in $(seq 1 30); do
+              if curl -sf http://127.0.0.1:4723/status > /dev/null; then
+                echo "Appium 2.0 server is ready!"
+                break
+              fi
+              sleep 1
+            done
+            BASE_URL=http://10.0.2.2:3000 APPIUM_HOST=127.0.0.1 APPIUM_PORT=4723 node appium-tests/app-e2e-tests.js
 
       - name: Upload Appium Excel Report Artifact
         if: always()
@@ -134,11 +173,12 @@ jobs:
           retention-days: 30
 
   # ---------------------------------------------------------------------------
-  # 3. Backend Security Assessment & Compliance Audit (-> Excel Report)
+  # 3. Backend Security Assessment (Static + Live Probes + npm audit)
   # ---------------------------------------------------------------------------
   backend-security-assessment:
     name: Backend Security Assessment
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -149,20 +189,22 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
 
       - name: Install application dependencies
-        run: npm install
+        run: npm ci
 
       - name: Install Security Audit dependencies
         working-directory: security-tests
         run: npm install
 
-      - name: Build application
+      - name: Build production bundle
         run: npm run build
 
-      - name: Start server in background and wait for health check
+      - name: Start isolated backend with default security rate limiting (60 req/min)
         env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          NODE_ENV: production
+          GEMINI_API_KEY: ''
+          API_RATE_LIMIT_MAX: '60'
         run: |
-          nohup env NODE_ENV=production npm start > server.log 2>&1 < /dev/null &
+          nohup npm start > server-security.log 2>&1 < /dev/null &
           for i in $(seq 1 30); do
             if curl -sf http://localhost:3000/api/health > /dev/null; then
               echo "Server is healthy!"
@@ -170,7 +212,7 @@ jobs:
             fi
             sleep 1
           done
-          cat server.log || true
+          cat server-security.log || true
           echo "Server failed to start"
           exit 1
 
@@ -189,11 +231,12 @@ jobs:
           retention-days: 30
 
   # ---------------------------------------------------------------------------
-  # 4. Baseline Load Test (100 Virtual Users for 1 Minute -> Excel Report)
+  # 4. Baseline Load Test (100 Concurrent VUs for 60s Across App APIs & Routes)
   # ---------------------------------------------------------------------------
   baseline-load-test:
     name: Baseline Load Test (100 VUs / 60s)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -204,20 +247,22 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
 
       - name: Install application dependencies
-        run: npm install
+        run: npm ci
 
       - name: Install Load Test dependencies
         working-directory: load-tests
         run: npm install
 
-      - name: Build application
+      - name: Build production bundle
         run: npm run build
 
-      - name: Start server in background and wait for health check
+      - name: Start isolated local server for baseline load test (no external paid APIs)
         env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          NODE_ENV: production
+          GEMINI_API_KEY: ''
+          API_RATE_LIMIT_MAX: '100000'
         run: |
-          nohup env NODE_ENV=production npm start > server.log 2>&1 < /dev/null &
+          nohup npm start > server-load.log 2>&1 < /dev/null &
           for i in $(seq 1 30); do
             if curl -sf http://localhost:3000/api/health > /dev/null; then
               echo "Server is healthy!"
@@ -225,11 +270,11 @@ jobs:
             fi
             sleep 1
           done
-          cat server.log || true
+          cat server-load.log || true
           echo "Server failed to start"
           exit 1
 
-      - name: Run Baseline Load Test (100 VUs for 1 Minute) & Generate Excel Report
+      - name: Run 100-VU x 60s Baseline Load Test & Generate Excel Report
         env:
           TARGET_URL: http://localhost:3000
           LOAD_VUS: ${{ github.event.inputs.load_vus || '100' }}
@@ -264,19 +309,19 @@ jobs:
           path: all-excel-reports
           merge-multiple: true
 
-      - name: List collected Excel reports & write Job Summary
+      - name: List collected Excel reports & publish Job Summary
         run: |
           ls -lh all-excel-reports
           {
-            echo "## Downloadable Excel Test Reports"
+            echo "## Automated Testing & Excel Report Summary"
             echo ""
-            echo "| Test Suite | Excel Report File | Artifact Name |"
-            echo "|---|---|---|"
-            echo "| Selenium Web E2E (320 Cases) | \`selenium-e2e-report.xlsx\` | \`selenium-e2e-excel-report\` |"
-            echo "| Appium Mobile E2E (320 Cases) | \`appium-e2e-report.xlsx\` | \`appium-e2e-excel-report\` |"
-            echo "| Backend Security Assessment | \`security-assessment-report.xlsx\` | \`backend-security-excel-report\` |"
-            echo "| Baseline Load Test (100 VUs / 60s) | \`baseline-load-test-report.xlsx\` | \`baseline-load-test-excel-report\` |"
-            echo "| **All 4 Reports Combined** | **All 4 \`.xlsx\` files** | **\`all-test-excel-reports\`** |"
+            echo "| Test Suite | Job Result | Excel Report File | Artifact Name |"
+            echo "|---|---|---|---|"
+            echo "| Selenium Web E2E (314 Cases) | \`${{ needs.selenium-web-e2e.result }}\` | \`selenium-e2e-report.xlsx\` | \`selenium-e2e-excel-report\` |"
+            echo "| Appium Mobile PWA E2E (315 Cases) | \`${{ needs.appium-mobile-e2e.result }}\` | \`appium-e2e-report.xlsx\` | \`appium-e2e-excel-report\` |"
+            echo "| Backend Security Assessment | \`${{ needs.backend-security-assessment.result }}\` | \`security-assessment-report.xlsx\` | \`backend-security-excel-report\` |"
+            echo "| Baseline Load Test (100 VUs / 60s) | \`${{ needs.baseline-load-test.result }}\` | \`baseline-load-test-report.xlsx\` | \`baseline-load-test-excel-report\` |"
+            echo "| **All 4 Excel Reports Combined** | **Collected** | **All 4 \`.xlsx\` files** | **\`all-test-excel-reports\`** |"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload Consolidated Excel Reports Bundle
