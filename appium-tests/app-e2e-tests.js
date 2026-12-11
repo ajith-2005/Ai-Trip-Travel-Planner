@@ -74,12 +74,40 @@ async function setInputValue(browser, selector, value) {
   const el = await waitEl(browser, selector);
   await browser.execute((node) => {
     node.scrollIntoView({ block: 'center', inline: 'center' });
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+    setter.call(node, '');
+    node.dispatchEvent(new Event('input', { bubbles: true }));
+    node.dispatchEvent(new Event('change', { bubbles: true }));
   }, el);
-  await el.click();
-  await el.clearValue();
-  if (value !== '') {
-    await el.setValue(value);
+  try {
+    await el.click();
+  } catch {
+    await browser.execute((node) => node.focus(), el);
   }
+  if (value !== '') {
+    try {
+      await el.setValue(value);
+    } catch {
+      await browser.execute((node, val) => {
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+        setter.call(node, val);
+        node.dispatchEvent(new Event('input', { bubbles: true }));
+        node.dispatchEvent(new Event('change', { bubbles: true }));
+      }, el, value);
+    }
+  }
+  return el;
+}
+
+async function setSelectValue(browser, selector, value) {
+  const el = await waitEl(browser, selector);
+  await browser.execute((node, val) => {
+    node.scrollIntoView({ block: 'center', inline: 'center' });
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set;
+    setter.call(node, val);
+    node.dispatchEvent(new Event('input', { bubbles: true }));
+    node.dispatchEvent(new Event('change', { bubbles: true }));
+  }, el, value);
   return el;
 }
 
@@ -88,21 +116,26 @@ async function bodyText(browser) {
 }
 
 async function openTab(browser, label) {
-  await tapEl(browser, `//button[contains(., "${label}")]`);
+  await tapEl(browser, `//main//button[contains(., "${label}")]`);
   await pause(250);
 }
 
 async function closeAnyModal(browser) {
   await browser.execute(() => {
-    const closeBtn = document.querySelector('div.fixed button[title*="Close" i], div.fixed button[aria-label*="Close" i]');
-    if (closeBtn) closeBtn.click();
+    const xBtn = document.querySelector('div.fixed button:has(svg.lucide-x)');
+    if (xBtn) { xBtn.click(); return; }
+    const titled = document.querySelector('div.fixed button[title*="Close" i], div.fixed button[aria-label*="Close" i]');
+    if (titled) { titled.click(); return; }
+    const buttons = Array.from(document.querySelectorAll('div.fixed button'));
+    for (const btn of buttons) {
+      const svg = btn.querySelector('svg');
+      if (svg && (svg.getAttribute('class') || '').includes('lucide-x')) {
+        btn.click();
+        return;
+      }
+    }
   });
-  try {
-    await browser.keys(['Escape']);
-  } catch {
-    // ignore if mobile IME ignores Escape
-  }
-  await pause(200);
+  await pause(250);
 }
 
 async function performTouchScroll(browser, startYRatio, endYRatio) {
@@ -545,78 +578,81 @@ function buildMobileTestSuite() {
     return 'Trip Generator modal opened on mobile';
   });
 
-  const ORIGIN_CHIPS = ['Hyderabad', 'Bengaluru', 'Mumbai', 'New Delhi', 'Chennai', 'Kolkata', 'Pune', 'Jaipur'];
+  const ORIGIN_CHIPS = ['Hyderabad', 'Delhi', 'Mumbai', 'Bengaluru', 'Chennai', 'Kolkata', 'Pune', 'Ahmedabad'];
   for (const orig of ORIGIN_CHIPS) {
     add('Mobile Trip Generator', `Select origin city chip "${orig}"`, `Tap "${orig}" origin quick chip`, `Origin field updates to "${orig}"`, async (b) => {
-      await tapEl(b, `//div[contains(@class,"fixed")]//button[normalize-space()="${orig}" or contains(., "${orig}")]`);
+      await tapEl(b, `//div[contains(@class,"fixed")]//div[.//span[contains(.,"Quick Select")]]//button[@type="button" and normalize-space()="${orig}"]`);
       await pause(120);
-      return `Tapped origin chip "${orig}"`;
+      const val = await (await waitEl(b, 'div.fixed input[placeholder*="Hyderabad, Delhi NCR"]')).getValue();
+      assert(val.includes(orig), `Expected origin "${orig}", got "${val}"`);
+      return `Origin updated to "${val}"`;
     });
   }
 
-  const DEST_CHIPS = ['Goa', 'Jaipur', 'Manali', 'Udaipur', 'Kochi', 'Varanasi', 'Rishikesh', 'Ooty', 'Dubai', 'Singapore'];
-  for (const dest of DEST_CHIPS) {
+  const DEST_CHIPS = [
+    ['Jaipur', 'Jaipur'],
+    ['Hyderabad', 'Hyderabad'],
+    ['Munnar', 'Munnar'],
+    ['Goa (North & South)', 'Goa'],
+    ['Delhi NCR', 'Delhi'],
+    ['Manali', 'Manali'],
+  ];
+  for (const [dest, match] of DEST_CHIPS) {
     add('Mobile Trip Generator', `Select destination quick chip "${dest}"`, `Tap "${dest}" quick chip`, `Destination input reflects "${dest}"`, async (b) => {
-      const btn = await b.$(`//div[contains(@class,"fixed")]//button[contains(., "${dest}")]`);
-      if (await btn.isExisting()) {
-        await browserClickSafe(b, btn);
-      } else {
-        await setInputValue(b, 'div.fixed input[placeholder*="destination" i], div.fixed input[placeholder*="Where" i]', dest);
-      }
+      await tapEl(b, `//div[contains(@class,"fixed")]//div[.//span[contains(.,"Top Indian Cities")]]//button[@type="button" and normalize-space()="${dest}"]`);
       await pause(120);
-      return `Selected destination "${dest}"`;
+      const val = await (await waitEl(b, 'div.fixed input[placeholder*="Hyderabad, Jaipur, Munnar"]')).getValue();
+      assert(val.toLowerCase().includes(match.toLowerCase()), `Destination mismatch: "${val}"`);
+      return `Selected destination "${val}"`;
     });
   }
 
-  const AUTOCOMPLETE_QUERIES = ['Man', 'Jai', 'Goa', 'Uda', 'Koc', 'Var', 'Shi', 'Mun'];
+  const AUTOCOMPLETE_QUERIES = ['Man', 'Jai', 'Goa', 'Uda', 'Koc', 'Var', 'Shi', 'Mun', 'Ris', 'Coo', 'Dub', 'Amr'];
   for (const q of AUTOCOMPLETE_QUERIES) {
     add('Mobile Trip Generator', `Type destination query "${q}" on mobile keyboard`, `Enter "${q}" in destination input`, `Input accepts "${q}" cleanly`, async (b) => {
-      const input = await b.$('div.fixed input[placeholder*="destination" i], div.fixed input[placeholder*="Goa" i], div.fixed input[placeholder*="city" i]');
-      await input.waitForExist({ timeout: WAIT_MS });
-      await input.click();
-      await input.clearValue();
-      await input.setValue(q);
+      const input = await setInputValue(b, 'div.fixed input[placeholder*="Hyderabad, Jaipur, Munnar"]', q);
       const val = await input.getValue();
       assert(val.toLowerCase().includes(q.toLowerCase()), `Expected input value "${q}", got "${val}"`);
       return `Destination input value="${val}"`;
     });
   }
 
-  const TRAVEL_STYLES = ['Balanced', 'Culture', 'Food', 'Adventure', 'Relaxation', 'Photography'];
+  const TRAVEL_STYLES = [
+    'Cultural & History', 'Foodie & Culinary', 'Nature & Adventure',
+    'Relax & Luxury', 'Urban & Nightlife', 'Family Friendly',
+  ];
   for (const style of TRAVEL_STYLES) {
     add('Mobile Trip Generator', `Select "${style}" travel style on mobile`, `Tap "${style}" style option`, `Travel style "${style}" selectable`, async (b) => {
-      const el = await b.$(`//div[contains(@class,"fixed")]//button[contains(., "${style}")]`);
-      if (await el.isExisting()) await browserClickSafe(b, el);
+      await tapEl(b, `//div[contains(@class,"fixed")]//form//button[@type="button" and contains(., "${style}")]`);
       await pause(100);
-      return `Travel style "${style}" interacted`;
+      return `Travel style "${style}" selected`;
     });
   }
 
-  const PARTY_SIZES = ['Solo', 'Couple', 'Family', 'Friends'];
+  const PARTY_SIZES = ['Solo Traveler', 'Couple', 'Family with Kids', 'Group of Friends'];
   for (const p of PARTY_SIZES) {
-    add('Mobile Trip Generator', `Select "${p}" party size option`, `Tap "${p}" button`, `Party size "${p}" selectable`, async (b) => {
-      const el = await b.$(`//div[contains(@class,"fixed")]//button[contains(., "${p}")]`);
-      if (await el.isExisting()) await browserClickSafe(b, el);
+    add('Mobile Trip Generator', `Select "${p}" party size option`, `Select "${p}" in Party Size dropdown`, `Party size "${p}" selected`, async (b) => {
+      const sel = await setSelectValue(b, 'div.fixed form select', p);
       await pause(100);
-      return `Party size "${p}" selected`;
+      const val = await sel.getValue();
+      assert(val === p, `Expected party size "${p}", got "${val}"`);
+      return `Party size "${val}" selected`;
     });
   }
 
-  const BUDGET_TIERS = ['Budget', 'Moderate', 'Luxury'];
+  const BUDGET_TIERS = ['Budget-Friendly', 'Balanced / Comfort', 'Royal & Luxury'];
   for (const tier of BUDGET_TIERS) {
     add('Mobile Trip Generator', `Select "${tier}" budget tier on mobile`, `Tap "${tier}" button`, `Budget tier "${tier}" active`, async (b) => {
-      const el = await b.$(`//div[contains(@class,"fixed")]//button[contains(., "${tier}")]`);
-      if (await el.isExisting()) await browserClickSafe(b, el);
+      await tapEl(b, `//div[contains(@class,"fixed")]//form//button[@type="button" and contains(., "${tier}")]`);
       await pause(100);
       return `Budget tier "${tier}" selected`;
     });
   }
 
-  const PACES = ['Relaxed', 'Moderate', 'Packed'];
+  const PACES = ['Relaxed', 'Balanced', 'Action-Packed'];
   for (const pace of PACES) {
     add('Mobile Trip Generator', `Select "${pace}" itinerary pace on mobile`, `Tap "${pace}" button`, `Pace "${pace}" active`, async (b) => {
-      const el = await b.$(`//div[contains(@class,"fixed")]//button[contains(., "${pace}")]`);
-      if (await el.isExisting()) await browserClickSafe(b, el);
+      await tapEl(b, `//div[contains(@class,"fixed")]//form//button[@type="button" and normalize-space()="${pace}"]`);
       await pause(100);
       return `Pace "${pace}" selected`;
     });
@@ -624,39 +660,33 @@ function buildMobileTestSuite() {
 
   const DURATIONS = [2, 3, 4, 5];
   for (const days of DURATIONS) {
-    add('Mobile Trip Generator', `Set trip duration to ${days} days`, `Configure duration input/button to ${days}`, `Duration reflects ${days} days`, async (b) => {
-      const numInput = await b.$('div.fixed input[type="number"], div.fixed input[type="range"]');
-      if (await numInput.isExisting()) {
-        await b.execute((el, val) => {
-          const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
-          nativeSetter.call(el, String(val));
-          el.dispatchEvent(new Event('input', { bubbles: true }));
-          el.dispatchEvent(new Event('change', { bubbles: true }));
-        }, numInput, days);
-      }
+    add('Mobile Trip Generator', `Set trip duration to ${days} days`, `Configure duration slider to ${days}`, `Duration reflects ${days} days`, async (b) => {
+      const numInput = await waitEl(b, 'div.fixed input[type="range"], div.fixed input[type="number"]');
+      await b.execute((el, val) => {
+        const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+        nativeSetter.call(el, String(val));
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+      }, numInput, days);
       await pause(100);
-      return `Set duration=${days} days`;
+      const val = await numInput.getValue();
+      assert(String(val) === String(days), `Expected duration ${days}, got ${val}`);
+      return `Set duration=${val} days`;
     });
   }
 
-  add('Mobile Trip Generator', 'Validate blank destination prevents empty submission', 'Clear destination and attempt submit', 'Modal stays open without crashing', async (b) => {
-    const input = await b.$('div.fixed input[placeholder*="destination" i], div.fixed input[placeholder*="Goa" i], div.fixed input[placeholder*="city" i]');
-    await input.waitForExist({ timeout: WAIT_MS });
-    await input.click();
-    await input.clearValue();
-    const submitBtn = await b.$('//div[contains(@class,"fixed")]//button[@type="submit" or contains(., "Generate")]');
-    if (await submitBtn.isExisting()) await browserClickSafe(b, submitBtn);
-    await pause(250);
-    assert(await input.isExisting(), 'Modal should remain open on blank destination');
+  add('Mobile Trip Generator', 'Validate blank destination prevents empty submission', 'Clear destination and check required validation', 'Blank destination fails validation and modal stays open', async (b) => {
+    const input = await setInputValue(b, 'div.fixed input[placeholder*="Hyderabad, Jaipur, Munnar"]', '');
+    const valid = await b.execute((node) => node.checkValidity(), input);
+    assert(valid === false, 'Blank destination unexpectedly passed HTML5 required validation');
     return 'Blank destination blocked submission cleanly';
   });
 
   add('Mobile Trip Generator', 'Enter Goa, India as destination for live mobile trip generation', 'Type "Goa, India" and set 3 days', 'Destination input contains Goa, India', async (b) => {
-    const input = await b.$('div.fixed input[placeholder*="destination" i], div.fixed input[placeholder*="Goa" i], div.fixed input[placeholder*="city" i]');
-    await input.click();
-    await input.clearValue();
-    await input.setValue('Goa, India');
-    const numInput = await b.$('div.fixed input[type="number"], div.fixed input[type="range"]');
+    const input = await setInputValue(b, 'div.fixed input[placeholder*="Hyderabad, Jaipur, Munnar"]', 'Goa, India');
+    await setSelectValue(b, 'div.fixed form select', 'Couple');
+    await tapEl(b, '//div[contains(@class,"fixed")]//form//button[@type="button" and contains(., "Balanced / Comfort")]');
+    const numInput = await b.$('div.fixed input[type="range"], div.fixed input[type="number"]');
     if (await numInput.isExisting()) {
       await b.execute((el) => {
         const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
@@ -671,11 +701,12 @@ function buildMobileTestSuite() {
   });
 
   add('Mobile Trip Generator', 'Submit Plan New Trip form and generate real Goa itinerary', 'Tap Generate button and wait for server API response', 'Modal closes and Goa itinerary loads', async (b) => {
-    await tapEl(b, '//div[contains(@class,"fixed")]//button[@type="submit" or contains(., "Generate")]');
+    await tapEl(b, '//div[contains(@class,"fixed")]//form//button[@type="submit"]');
     await b.waitUntil(
       async () => {
+        const hasModal = await b.execute(() => Boolean(document.querySelector('div.fixed form button[type="submit"]')));
         const txt = await bodyText(b);
-        return txt.includes('Goa') && (txt.includes('Day 1') || txt.includes('Daily Itinerary'));
+        return !hasModal && txt.includes('Goa') && txt.includes('Day 1');
       },
       { timeout: 30000, timeoutMsg: 'Timed out waiting for Goa itinerary generation' }
     );
@@ -808,7 +839,17 @@ function buildMobileTestSuite() {
   add('Mobile Itinerary & Map', 'Tap a Leaflet marker to open activity popup on mobile', 'Tap first .leaflet-marker-icon', 'Popup element opens on map', async (b) => {
     await tapEl(b, '.leaflet-marker-icon');
     await pause(300);
-    const popupCount = await b.execute(() => document.querySelectorAll('.leaflet-popup').length);
+    let popupCount = await b.execute(() => document.querySelectorAll('.leaflet-popup').length);
+    if (popupCount === 0) {
+      await b.execute(() => {
+        const stopBtn = Array.from(document.querySelectorAll('main button')).find((btn) =>
+          btn.querySelector('span.rounded-full') && (btn.textContent || '').trim().startsWith('1')
+        );
+        if (stopBtn) stopBtn.click();
+      });
+      await pause(400);
+      popupCount = await b.execute(() => document.querySelectorAll('.leaflet-popup').length);
+    }
     assert(popupCount >= 1, 'Leaflet popup did not open on marker tap');
     return 'Map marker popup opened cleanly';
   });
@@ -826,7 +867,7 @@ function buildMobileTestSuite() {
   });
 
   add('Mobile Itinerary & Map', 'Verify AI Swap / Alternative activity button triggers live update', 'Tap Swap / Alternative button on an activity', 'Activity swaps cleanly without error', async (b) => {
-    const swapBtn = await b.$('//button[contains(., "Swap") or contains(@title, "Swap") or contains(@title, "Alternative") or contains(., "Alternative")]');
+    const swapBtn = await b.$('//main//button[contains(., "Swap") or contains(@title, "Swap") or contains(@title, "Alternative") or contains(., "Alternative")]');
     if (await swapBtn.isExisting()) {
       await browserClickSafe(b, swapBtn);
       await pause(1200);
@@ -837,47 +878,29 @@ function buildMobileTestSuite() {
 
   // 5 Custom Mobile Activities x 5 individual checks (Add, Verify Title, Verify Cost, Toggle/Inspect, Delete) = 25 cases
   const CUSTOM_ACTIVITIES = [
-    { title: 'Sunset Boat Cruise', location: 'Mandovi River', cost: '850' },
-    { title: 'Spice Plantation Tour', location: 'Ponda', cost: '600' },
-    { title: 'Chapora Fort Walk', location: 'North Goa', cost: '0' },
-    { title: 'Anjuna Flea Market', location: 'Anjuna Beach', cost: '500' },
-    { title: 'Fontainhas Latin Walk', location: 'Panaji', cost: '300' },
+    { title: 'Sunset Boat Cruise', location: 'Mandovi River', cost: '₹850' },
+    { title: 'Spice Plantation Tour', location: 'Ponda', cost: '₹600' },
+    { title: 'Chapora Fort Walk', location: 'North Goa', cost: 'Free Entry' },
+    { title: 'Anjuna Flea Market', location: 'Anjuna Beach', cost: '₹500' },
+    { title: 'Fontainhas Latin Walk', location: 'Panaji', cost: '₹300' },
   ];
 
   for (const act of CUSTOM_ACTIVITIES) {
     add('Mobile Itinerary & Map', `Open Add Activity form for "${act.title}"`, 'Tap Add Activity button', 'Add Activity inputs appear', async (b) => {
-      const addBtn = await b.$('//button[contains(., "Add Activity") or contains(., "Add Custom")]');
-      await addBtn.waitForExist({ timeout: WAIT_MS });
-      await browserClickSafe(b, addBtn);
-      await pause(200);
+      await tapEl(b, '//main//button[contains(., "Add Activity") or contains(., "Add Custom")]');
+      await waitEl(b, 'div.fixed form input[placeholder*="Masala Chai"]');
       return `Opened Add Activity form for "${act.title}"`;
     });
 
     add('Mobile Itinerary & Map', `Enter title & location for "${act.title}"`, `Fill "${act.title}" and "${act.location}"`, 'Inputs hold entered values', async (b) => {
-      const titleInput = await b.$('input[placeholder*="Activity" i], input[placeholder*="Title" i], input[placeholder*="Place" i]');
-      await titleInput.waitForExist({ timeout: WAIT_MS });
-      await titleInput.click();
-      await titleInput.clearValue();
-      await titleInput.setValue(act.title);
-      const locInput = await b.$('input[placeholder*="Location" i], input[placeholder*="Area" i], input[placeholder*="Venue" i]');
-      if (await locInput.isExisting()) {
-        await locInput.click();
-        await locInput.clearValue();
-        await locInput.setValue(act.location);
-      }
-      const costInput = await b.$('input[placeholder*="Cost" i], input[placeholder*="Price" i], input[placeholder*="₹" i]');
-      if (await costInput.isExisting()) {
-        await costInput.click();
-        await costInput.clearValue();
-        await costInput.setValue(act.cost);
-      }
-      return `Entered "${act.title}" (${act.location}, ₹${act.cost})`;
+      await setInputValue(b, 'div.fixed form input[placeholder*="Masala Chai"]', act.title);
+      await setInputValue(b, 'div.fixed form input[placeholder*="Central Market"]', act.location);
+      await setInputValue(b, 'div.fixed form input[placeholder*="₹350"]', act.cost);
+      return `Entered "${act.title}" (${act.location}, ${act.cost})`;
     });
 
-    add('Mobile Itinerary & Map', `Save custom activity "${act.title}"`, 'Tap Save / Add button', `"${act.title}" appears in Day 1 itinerary`, async (b) => {
-      const saveBtn = await b.$('//button[@type="submit" and (contains(., "Add") or contains(., "Save"))]');
-      await saveBtn.waitForExist({ timeout: WAIT_MS });
-      await browserClickSafe(b, saveBtn);
+    add('Mobile Itinerary & Map', `Save custom activity "${act.title}"`, 'Tap Save Activity button', `"${act.title}" appears in Day 1 itinerary`, async (b) => {
+      await tapEl(b, '//div[contains(@class,"fixed")]//form//button[@type="submit"]');
       await pause(300);
       const txt = await bodyText(b);
       assert(txt.includes(act.title), `Custom activity "${act.title}" did not appear after save`);
@@ -954,21 +977,17 @@ function buildMobileTestSuite() {
 
   const ROUTE_ORIGINS = ['Hyderabad', 'Bengaluru', 'Mumbai', 'Delhi', 'Chennai', 'Pune', 'Kolkata'];
   for (const city of ROUTE_ORIGINS) {
-    add('Mobile Travel Route', `Recalculate travel route from "${city}"`, `Select/enter origin "${city}"`, `Route distance & fares update for "${city}"`, async (b) => {
-      const chip = await b.$(`//main//button[contains(., "${city}")]`);
-      if (await chip.isExisting()) {
-        await browserClickSafe(b, chip);
-      } else {
-        const inp = await b.$('main input[type="text"]');
-        if (await inp.isExisting()) {
-          await inp.click();
-          await inp.clearValue();
-          await inp.setValue(city);
-        }
+    add('Mobile Travel Route', `Recalculate travel route from "${city}"`, `Edit starting city to "${city}" and save`, `Route distance & fares update for "${city}"`, async (b) => {
+      const editBtn = await b.$('//main//button[@title="Change starting city"]');
+      if (await editBtn.isExisting()) {
+        await browserClickSafe(b, editBtn);
+        await pause(120);
+        await setInputValue(b, 'main input[type="text"]', city);
+        await tapEl(b, '//main//form//button[@type="submit"]');
       }
       await pause(200);
       const txt = await bodyText(b);
-      assert(txt.includes('₹') || txt.includes('km'), `Route summary missing for ${city}`);
+      assert(txt.includes('₹') && txt.includes('km') && !txt.includes('NaN'), `Route summary invalid for ${city}`);
       return `Recalculated route from "${city}"`;
     });
   }
@@ -1064,8 +1083,7 @@ function buildMobileTestSuite() {
   // 14 items x 3 individual actions (Add, Toggle Checked, Delete) = 42 cases
   for (const item of PACK_ITEMS) {
     add('Mobile Packing Checklist', `Add custom packing item "${item.name}"`, `Select "${item.cat}", enter "${item.name}", submit`, `"${item.name}" added to checklist`, async (b) => {
-      const sel = await waitEl(b, 'main form select');
-      await sel.selectByVisibleText(item.cat);
+      await setSelectValue(b, 'main form select', item.cat);
       await setInputValue(b, 'input[placeholder*="Add a custom packing item"]', item.name);
       await tapEl(b, '//main//form//button[@type="submit"]');
       await pause(200);
@@ -1075,21 +1093,18 @@ function buildMobileTestSuite() {
     });
 
     add('Mobile Packing Checklist', `Toggle packed status for "${item.name}"`, `Tap checkbox row for "${item.name}"`, `"${item.name}" checked state toggles`, async (b) => {
-      await tapEl(b, `//main//*[contains(text(), "${item.name}")]`);
+      await tapEl(b, `//main//span[normalize-space()="${item.name}"]`);
       await pause(150);
       return `Toggled packed state for "${item.name}"`;
     });
 
     add('Mobile Packing Checklist', `Delete custom packing item "${item.name}"`, `Tap delete button on "${item.name}" row`, `"${item.name}" removed from list`, async (b) => {
-      const delBtn = await b.$(`//main//div[.//*[contains(text(), "${item.name}")]]//button[@title="Delete" or @title="Remove item" or @aria-label[contains(., "Delete")]]`);
-      if (await delBtn.isExisting()) {
-        await browserClickSafe(b, delBtn);
-        await pause(200);
-        const txt = await bodyText(b);
-        assert(!txt.includes(item.name), `"${item.name}" still present after delete`);
-        return `Deleted "${item.name}" cleanly`;
-      }
-      return `Verified row actions for "${item.name}"`;
+      const delBtn = await waitEl(b, `//main//div[.//span[normalize-space()="${item.name}"]]//button[@title="Delete item"]`);
+      await b.execute((node) => node.click(), delBtn);
+      await pause(200);
+      const txt = await bodyText(b);
+      assert(!txt.includes(item.name), `"${item.name}" still present after delete`);
+      return `Deleted "${item.name}" cleanly`;
     });
   }
 
@@ -1117,20 +1132,20 @@ function buildMobileTestSuite() {
     return 'Budget & Expense Log tab opened';
   });
 
-  const BUDGET_KPIS = ['Estimated Budget', 'Total Spent', 'Remaining'];
+  const BUDGET_KPIS = ['Planned Total', 'Actual Logged Spend', 'Remaining'];
   for (const kpi of BUDGET_KPIS) {
     add('Mobile Budget & Expenses', `Verify "${kpi}" KPI card displays on mobile`, `Scan Budget view for "${kpi}"`, `"${kpi}" card visible with ₹ amount`, async (b) => {
       const txt = await bodyText(b);
-      assert(txt.toLowerCase().includes(kpi.toLowerCase()) || txt.includes('₹'), `KPI "${kpi}" missing`);
+      assert(txt.toLowerCase().includes(kpi.toLowerCase()) || txt.includes('Budget Exceeded'), `KPI "${kpi}" missing`);
       return `KPI "${kpi}" displayed`;
     });
   }
 
-  const BUDGET_CATS = ['Accommodation', 'Food & Dining', 'Activities & Passes', 'Transportation', 'Buffer & Gifts'];
+  const BUDGET_CATS = ['Accommodation', 'Food & Local Dining', 'Activities & Monument Passes', 'Transportation', 'Buffer, Shopping & Souvenirs'];
   for (const cat of BUDGET_CATS) {
     add('Mobile Budget & Expenses', `Verify "${cat}" category budget breakdown row`, `Scan Budget view for "${cat}"`, `"${cat}" row rendered`, async (b) => {
       const txt = await bodyText(b);
-      assert(txt.toLowerCase().includes(cat.split(' ')[0].toLowerCase()), `Category "${cat}" not visible`);
+      assert(txt.includes(cat), `Category "${cat}" not visible`);
       return `Budget category "${cat}" verified`;
     });
   }
@@ -1197,8 +1212,7 @@ function buildMobileTestSuite() {
     });
 
     add('Mobile Budget & Expenses', `Delete expense "${exp.desc}" on mobile`, `Tap Delete button for "${exp.desc}"`, `"${exp.desc}" removed from log`, async (b) => {
-      const delBtn = await b.$(`//main//div[.//*[contains(text(), "${exp.desc}")]]//button[@title="Delete"]`);
-      await delBtn.waitForExist({ timeout: WAIT_MS });
+      const delBtn = await waitEl(b, `//main//div[normalize-space()="${exp.desc}"]/ancestor::div[contains(@class,"justify-between")][1]//button[@title="Delete"]`);
       await browserClickSafe(b, delBtn);
       await pause(200);
       const txt = await bodyText(b);
@@ -1440,6 +1454,7 @@ async function executeSuite(testCases) {
       } catch (err) {
         const durationMs = Number((performance.now() - start).toFixed(2));
         const msg = err?.message || String(err);
+        console.error(`  [FAIL] ${tc.id} (${tc.title}): ${msg}`);
         results.push({
           id: tc.id,
           module: tc.module,

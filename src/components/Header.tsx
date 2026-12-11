@@ -46,9 +46,9 @@ export const Header: React.FC<HeaderProps> = ({
   return (
     <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-xs">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-16">
+        <div className="flex flex-wrap lg:flex-nowrap items-center justify-between gap-2 py-2 lg:py-0 min-h-16 lg:h-16">
           {/* Logo and App Title */}
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 shrink-0">
             <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-sky-600 to-indigo-600 flex items-center justify-center text-white shadow-md shadow-sky-500/20">
               <Compass className="w-6 h-6 animate-spin-slow" />
             </div>
@@ -68,7 +68,7 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
 
           {/* Right Action Controls */}
-          <div className="flex items-center gap-2 sm:gap-2.5">
+          <div className="flex flex-wrap lg:flex-nowrap items-center gap-1.5 sm:gap-2 lg:gap-2.5">
             {/* All Cities Directory Button */}
             <button
               type="button"

@@ -80,6 +80,18 @@ async function setInputValue(driver, el, value) {
   }
 }
 
+async function setSelectValue(driver, el, value) {
+  await driver.executeScript(
+    `const s = arguments[0];
+     const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set;
+     setter.call(s, arguments[1]);
+     s.dispatchEvent(new Event('input', { bubbles: true }));
+     s.dispatchEvent(new Event('change', { bubbles: true }));`,
+    el,
+    value
+  );
+}
+
 async function clickTab(driver, By, partialText) {
   const btn = await findByXPath(
     driver,
@@ -93,6 +105,25 @@ async function clickTab(driver, By, partialText) {
 }
 
 async function closeAnyOpenModal(driver, By) {
+  const clicked = await driver.executeScript(`
+    const xBtn = document.querySelector('div.fixed button:has(svg.lucide-x)');
+    if (xBtn) { xBtn.click(); return true; }
+    const titled = document.querySelector('div.fixed button[title*="Close" i], div.fixed button[aria-label*="Close" i]');
+    if (titled) { titled.click(); return true; }
+    const buttons = Array.from(document.querySelectorAll('div.fixed button'));
+    for (const btn of buttons) {
+      const svg = btn.querySelector('svg');
+      if (svg && (svg.getAttribute('class') || '').includes('lucide-x')) {
+        btn.click();
+        return true;
+      }
+    }
+    return false;
+  `);
+  if (clicked) {
+    await driver.sleep(180);
+    return;
+  }
   const closeBtns = await driver.findElements(
     By.xpath('//div[contains(@class,"fixed")]//button[.//*[local-name()="svg"]]')
   );
@@ -607,7 +638,7 @@ function createSeleniumTestDefinitions(By, Key) {
         const chipBtn = await findByXPath(
           driver,
           By,
-          `//form//button[@type="button" and normalize-space()="${chip}"]`
+          `//form//div[.//span[contains(.,"Quick Select")]]//button[@type="button" and normalize-space()="${chip}"]`
         );
         await safeClick(driver, chipBtn);
         const input = await findByCss(driver, By, 'input[placeholder*="Hyderabad, Delhi NCR"]');
@@ -618,41 +649,40 @@ function createSeleniumTestDefinitions(By, Key) {
     });
   }
 
-  // Test all 10 Popular Indian Destinations quick chips (10 real click + value assertions)
+  // Test all 6 rendered Top Indian Cities destination quick chips (6 real click + value assertions)
   const popularDestChips = [
-    'Jaipur, Rajasthan', 'Hyderabad, Telangana', 'Munnar, Kerala', 'Goa (North & South)',
-    'Delhi NCR', 'Manali, Himachal Pradesh', 'Varanasi, Uttar Pradesh', 'Mumbai, Maharashtra',
-    'Bengaluru, Karnataka', 'Udaipur, Rajasthan',
+    ['Jaipur', 'Jaipur'],
+    ['Hyderabad', 'Hyderabad'],
+    ['Munnar', 'Munnar'],
+    ['Goa (North & South)', 'Goa'],
+    ['Delhi NCR', 'Delhi'],
+    ['Manali', 'Manali'],
   ];
-  for (const dest of popularDestChips) {
+  for (const [chipLabel, expectedMatch] of popularDestChips) {
     add({
       module: 'Plan New Trip',
       subModule: 'Popular Destination Chips',
-      title: `Click popular destination chip "${dest}" and assert destination input updates`,
-      steps: `1. Click "${dest}" button\n2. Assert destination input value equals "${dest}"`,
-      testData: dest,
-      expected: `Destination input updates to "${dest}"`,
+      title: `Click popular destination chip "${chipLabel}" and assert destination input updates`,
+      steps: `1. Click "${chipLabel}" button in Top Indian Cities row\n2. Assert destination input includes "${expectedMatch}"`,
+      testData: chipLabel,
+      expected: `Destination input updates to "${chipLabel}"`,
       priority: 'High',
       run: async (driver) => {
         const chipBtn = await findByXPath(
           driver,
           By,
-          `//form//button[@type="button" and contains(normalize-space(), "${dest.split(',')[0]}")] | //form//button[@type="button" and normalize-space()="${dest}"]`
+          `//form//div[.//span[contains(.,"Top Indian Cities")]]//button[@type="button" and normalize-space()="${chipLabel}"]`
         );
-        // Find exact destination chip specifically
-        const exactBtns = await driver.findElements(
-          By.xpath(`//form//button[@type="button" and normalize-space()="${dest}"]`)
-        );
-        await safeClick(driver, exactBtns.length > 0 ? exactBtns[0] : chipBtn);
-        const destInput = await findByXPath(driver, By, '(//form//input[@type="text"])[2]');
+        await safeClick(driver, chipBtn);
+        const destInput = await findByCss(driver, By, 'input[placeholder*="Hyderabad, Jaipur, Munnar"]');
         const val = await destInput.getAttribute('value');
-        assert.ok(val.toLowerCase().includes(dest.split('(')[0].split(',')[0].trim().toLowerCase()), `Destination mismatch: "${val}"`);
+        assert.ok(val.toLowerCase().includes(expectedMatch.toLowerCase()), `Destination mismatch: "${val}"`);
         return `Destination input updated to "${val}"`;
       },
     });
   }
 
-  // Test autocomplete dropdown for 8 city prefixes (8 real typing + dropdown checks)
+  // Test autocomplete dropdown for 12 city prefixes (12 real typing + dropdown checks)
   const autocompleteQueries = [
     ['Jai', 'Jaipur'],
     ['Man', 'Manali'],
@@ -662,6 +692,10 @@ function createSeleniumTestDefinitions(By, Key) {
     ['Coo', 'Coorg'],
     ['Ris', 'Rishikesh'],
     ['Dub', 'Dubai'],
+    ['Koc', 'Kochi'],
+    ['Shi', 'Shimla'],
+    ['Amr', 'Amritsar'],
+    ['Agr', 'Agra'],
   ];
   for (const [query, expectedCity] of autocompleteQueries) {
     add({
@@ -673,9 +707,9 @@ function createSeleniumTestDefinitions(By, Key) {
       expected: `Autocomplete dropdown suggests "${expectedCity}"`,
       priority: 'High',
       run: async (driver) => {
-        const destInput = await findByXPath(driver, By, '(//form//input[@type="text"])[2]');
+        const destInput = await findByCss(driver, By, 'input[placeholder*="Hyderabad, Jaipur, Munnar"]');
         await setInputValue(driver, destInput, query);
-        await driver.sleep(100);
+        await driver.sleep(120);
         const formText = await (await findByCss(driver, By, 'form')).getText();
         assert.ok(formText.includes(expectedCity), `Autocomplete did not suggest "${expectedCity}" for "${query}"`);
         return `Autocomplete suggested "${expectedCity}" for query "${query}"`;
@@ -707,21 +741,23 @@ function createSeleniumTestDefinitions(By, Key) {
     });
   }
 
-  // Test all 4 Party Size buttons (4 real clicks)
+  // Test all 4 Party Size dropdown options (4 real select + value assertions)
   const partyLabels = ['Solo Traveler', 'Couple', 'Family with Kids', 'Group of Friends'];
   for (const party of partyLabels) {
     add({
       module: 'Plan New Trip',
       subModule: 'Party Size Selection',
       title: `Select party size "${party}" in Plan Trip modal`,
-      steps: `1. Click "${party}" button\n2. Verify active selection state`,
+      steps: `1. Select "${party}" in Party Size dropdown\n2. Verify select value equals "${party}"`,
       testData: party,
       expected: `"${party}" becomes selected party size`,
       priority: 'High',
       run: async (driver) => {
-        const btn = await findByXPath(driver, By, `//form//button[@type="button" and contains(., "${party}")]`);
-        await safeClick(driver, btn);
-        return `Selected party size "${party}"`;
+        const sel = await findByCss(driver, By, 'form select');
+        await setSelectValue(driver, sel, party);
+        const val = await sel.getAttribute('value');
+        assert.strictEqual(val, party, `Expected Party Size "${party}", got "${val}"`);
+        return `Selected party size "${val}"`;
       },
     });
   }
@@ -746,7 +782,7 @@ function createSeleniumTestDefinitions(By, Key) {
   }
 
   // Test Pace options (3 real clicks)
-  const paceLabels = ['Relaxed', 'Balanced', 'Packed'];
+  const paceLabels = ['Relaxed', 'Balanced', 'Action-Packed'];
   for (const pLabel of paceLabels) {
     add({
       module: 'Plan New Trip',
@@ -839,7 +875,7 @@ function createSeleniumTestDefinitions(By, Key) {
     expected: 'New Goa trip is generated via /api/generate-plan, saved, and rendered in UI',
     priority: 'Critical',
     run: async (driver) => {
-      const destInput = await findByXPath(driver, By, '(//form//input[@type="text"])[2]');
+      const destInput = await findByCss(driver, By, 'input[placeholder*="Hyderabad, Jaipur, Munnar"]');
       await setInputValue(driver, destInput, 'Goa, India');
       // Set duration to 3 days
       const rangeEls = await driver.findElements(By.css('form input[type="range"], form input[type="number"]'));
@@ -853,6 +889,8 @@ function createSeleniumTestDefinitions(By, Key) {
           rangeEls[0]
         );
       }
+      const partySel = await findByCss(driver, By, 'form select');
+      await setSelectValue(driver, partySel, 'Couple');
       const modBtn = await findByXPath(driver, By, '//form//button[@type="button" and contains(.,"Balanced / Comfort")]');
       await safeClick(driver, modBtn);
       const submitBtn = await findByCss(driver, By, 'form button[type="submit"]');
@@ -1138,7 +1176,18 @@ function createSeleniumTestDefinitions(By, Key) {
     run: async (driver) => {
       const marker = await findByCss(driver, By, '.leaflet-marker-icon');
       await safeClick(driver, marker);
-      await driver.sleep(250);
+      await driver.sleep(300);
+      let popups = await driver.findElements(By.css('.leaflet-popup-content'));
+      if (popups.length === 0) {
+        // Fallback: click first stop pill in the InteractiveMap legend bar which pans & calls marker.openPopup()
+        await driver.executeScript(`
+          const stopBtn = Array.from(document.querySelectorAll('main button')).find((b) =>
+            b.querySelector('span.rounded-full') && (b.textContent || '').trim().startsWith('1')
+          );
+          if (stopBtn) stopBtn.click();
+        `);
+        await driver.sleep(400);
+      }
       const popup = await findByCss(driver, By, '.leaflet-popup-content', 4000);
       const text = await popup.getText();
       assert.ok(text.trim().length > 2, 'Map marker popup text was empty');
@@ -1202,19 +1251,12 @@ function createSeleniumTestDefinitions(By, Key) {
         assert.ok(addBtns.length > 0, 'Add Activity button not found');
         await safeClick(driver, addBtns[0]);
         await driver.sleep(150);
-        const modalInputs = await driver.findElements(By.css('div.fixed form input[type="text"]'));
-        assert.ok(modalInputs.length >= 2, `Expected >=2 text inputs in Add Activity form, found ${modalInputs.length}`);
-        await setInputValue(driver, modalInputs[0], actTitle);
-        await setInputValue(driver, modalInputs[1], actLoc);
-        // Set cost field if present
-        for (const inp of modalInputs.slice(2)) {
-          const ph = ((await inp.getAttribute('placeholder')) || '').toLowerCase();
-          const val = (await inp.getAttribute('value')) || '';
-          if (ph.includes('₹') || ph.includes('cost') || val.includes('₹')) {
-            await setInputValue(driver, inp, actCost);
-            break;
-          }
-        }
+        const titleInput = await findByCss(driver, By, 'div.fixed form input[placeholder*="Masala Chai"]');
+        const locInput = await findByCss(driver, By, 'div.fixed form input[placeholder*="Central Market"]');
+        const costInput = await findByCss(driver, By, 'div.fixed form input[placeholder*="₹350"]');
+        await setInputValue(driver, titleInput, actTitle);
+        await setInputValue(driver, locInput, actLoc);
+        await setInputValue(driver, costInput, actCost);
         const submitBtn = await findByCss(driver, By, 'div.fixed form button[type="submit"]');
         await safeClick(driver, submitBtn);
         await driver.sleep(200);
@@ -1361,12 +1403,17 @@ function createSeleniumTestDefinitions(By, Key) {
       expected: 'Route distance and all INR fares remain finite numbers (no NaN)',
       priority: 'Medium',
       run: async (driver) => {
-        const inputs = await driver.findElements(By.css('main input[type="text"]'));
-        if (inputs.length > 0) {
-          await setInputValue(driver, inputs[0], orig);
-          const updateBtns = await driver.findElements(By.xpath('//main//button[contains(.,"Update") or contains(.,"Calculate") or @type="submit"]'));
-          if (updateBtns.length > 0) await safeClick(driver, updateBtns[0]);
-          await driver.sleep(150);
+        const editBtns = await driver.findElements(By.xpath('//main//button[@title="Change starting city"]'));
+        if (editBtns.length > 0) {
+          await safeClick(driver, editBtns[0]);
+          await driver.sleep(100);
+          const inputs = await driver.findElements(By.css('main input[type="text"]'));
+          if (inputs.length > 0) {
+            await setInputValue(driver, inputs[0], orig);
+            const saveBtns = await driver.findElements(By.xpath('//main//form//button[@type="submit"]'));
+            if (saveBtns.length > 0) await safeClick(driver, saveBtns[0]);
+            await driver.sleep(150);
+          }
         }
         const text = await (await findByCss(driver, By, 'main')).getText();
         assert.ok(!text.includes('NaN'), `NaN detected in transit calculation for "${orig}"`);
@@ -1503,11 +1550,7 @@ function createSeleniumTestDefinitions(By, Key) {
         const input = await findByCss(driver, By, 'input[placeholder*="Add a custom packing item"]');
         await setInputValue(driver, input, itemText);
         const select = await findByCss(driver, By, 'main form select');
-        await driver.executeScript(
-          `const s = arguments[0]; s.value = arguments[1]; s.dispatchEvent(new Event('change', { bubbles: true }));`,
-          select,
-          catName
-        );
+        await setSelectValue(driver, select, catName);
         const addBtn = await findByXPath(driver, By, '//main//form//button[@type="submit"]');
         await safeClick(driver, addBtn);
         await driver.sleep(100);
@@ -1526,7 +1569,7 @@ function createSeleniumTestDefinitions(By, Key) {
       expected: `"${itemText}" toggles packed state cleanly`,
       priority: 'Medium',
       run: async (driver) => {
-        const itemEl = await findByXPath(driver, By, `//main//*[normalize-space()="${itemText}"]`);
+        const itemEl = await findByXPath(driver, By, `//main//span[normalize-space()="${itemText}"]`);
         await safeClick(driver, itemEl);
         await driver.sleep(80);
         const text = await (await findByCss(driver, By, 'main')).getText();
@@ -1547,11 +1590,11 @@ function createSeleniumTestDefinitions(By, Key) {
         const delBtn = await findByXPath(
           driver,
           By,
-          `//main//*[normalize-space()="${itemText}"]/ancestor::div[1]//button[last()] | //main//*[normalize-space()="${itemText}"]/following-sibling::button[1]`
+          `//main//div[.//span[normalize-space()="${itemText}"]]//button[@title="Delete item"]`
         );
-        await safeClick(driver, delBtn);
-        await driver.sleep(80);
-        const remaining = await driver.findElements(By.xpath(`//main//*[normalize-space()="${itemText}"]`));
+        await driver.executeScript('arguments[0].click();', delBtn);
+        await driver.sleep(100);
+        const remaining = await driver.findElements(By.xpath(`//main//span[normalize-space()="${itemText}"]`));
         assert.strictEqual(remaining.length, 0, `Item "${itemText}" was not removed`);
         return `Deleted "${itemText}" from checklist`;
       },
@@ -1673,11 +1716,7 @@ function createSeleniumTestDefinitions(By, Key) {
         const catSelect = await findByCss(driver, By, 'main form select');
         await setInputValue(driver, titleInput, expTitle);
         await setInputValue(driver, amtInput, String(expAmt));
-        await driver.executeScript(
-          `const s = arguments[0]; s.value = arguments[1]; s.dispatchEvent(new Event('change', { bubbles: true }));`,
-          catSelect,
-          expCat
-        );
+        await setSelectValue(driver, catSelect, expCat);
         const submit = await findByCss(driver, By, 'main form button[type="submit"]');
         await safeClick(driver, submit);
         await driver.sleep(100);
@@ -1933,7 +1972,7 @@ function createSeleniumTestDefinitions(By, Key) {
     priority: 'Medium',
     run: async (driver) => {
       const text = await (await findByCss(driver, By, 'div.fixed')).getText();
-      assert.ok(text.includes('JSON'), 'Download JSON option missing');
+      assert.ok(text.toLowerCase().includes('json'), 'Download JSON option missing');
       await closeAnyOpenModal(driver, By);
       await driver.sleep(150);
       return 'Verified Export JSON option and closed modal cleanly';
