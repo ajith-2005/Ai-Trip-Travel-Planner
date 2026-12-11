@@ -154,6 +154,7 @@ jobs:
           script: |
             set -e
             adb devices
+            adb shell settings put system accelerometer_rotation 1 || true
             nohup appium --address 127.0.0.1 --port 4723 --allow-insecure chromedriver_autodownload > appium-server.log 2>&1 < /dev/null &
             APPIUM_READY=0
             for i in $(seq 1 30); do

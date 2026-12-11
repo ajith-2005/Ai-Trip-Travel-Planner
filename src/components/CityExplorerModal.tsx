@@ -62,6 +62,8 @@ export const CityExplorerModal: React.FC<CityExplorerModalProps> = ({
             type="button"
             onClick={onClose}
             className="p-1.5 rounded-full bg-white/10 hover:bg-white/20 text-white transition cursor-pointer"
+            title="Close"
+            aria-label="Close"
           >
             <X className="w-5 h-5" />
           </button>

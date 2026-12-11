@@ -381,6 +381,8 @@ export const TripGeneratorModal: React.FC<TripGeneratorModalProps> = ({
             type="button"
             onClick={onClose}
             className="absolute top-5 right-5 p-1.5 rounded-full bg-white/10 hover:bg-white/20 text-white transition cursor-pointer"
+            title="Close"
+            aria-label="Close"
           >
             <X className="w-5 h-5" />
           </button>

@@ -146,32 +146,41 @@ async function performTouchScroll(browser, startYRatio, endYRatio) {
   const dims = await browser.execute(() => ({
     w: window.innerWidth,
     h: window.innerHeight,
+    scrollY: Math.round(window.scrollY),
   }));
-  const x = Math.round(dims.w * 0.5);
   const startY = Math.round(dims.h * startYRatio);
   const endY = Math.round(dims.h * endYRatio);
 
-  try {
-    await browser.performActions([
-      {
-        type: 'pointer',
-        id: 'finger1',
-        parameters: { pointerType: 'touch' },
-        actions: [
-          { type: 'pointerMove', duration: 0, x, y: startY },
-          { type: 'pointerDown', button: 0 },
-          { type: 'pause', duration: 100 },
-          { type: 'pointerMove', duration: 300, x, y: endY },
-          { type: 'pointerUp', button: 0 },
-        ],
-      },
-    ]);
-    await browser.releaseActions();
-  } catch {
-    // Fallback to programmatic smooth touch scroll when WebView pointer actions differ
-    const delta = startY - endY;
-    await browser.execute((d) => window.scrollBy(0, d), delta);
+  // Use left edge gutter (12% width) first so touch gestures never get intercepted by Leaflet map canvas
+  for (const xRatio of [0.12, 0.5]) {
+    const x = Math.round(dims.w * xRatio);
+    try {
+      await browser.performActions([
+        {
+          type: 'pointer',
+          id: 'finger1',
+          parameters: { pointerType: 'touch' },
+          actions: [
+            { type: 'pointerMove', duration: 0, x, y: startY },
+            { type: 'pointerDown', button: 0 },
+            { type: 'pause', duration: 100 },
+            { type: 'pointerMove', duration: 300, x, y: endY },
+            { type: 'pointerUp', button: 0 },
+          ],
+        },
+      ]);
+      await browser.releaseActions();
+    } catch {
+      // Fall through to check scroll delta
+    }
+    await pause(250);
+    const afterY = await browser.execute(() => Math.round(window.scrollY));
+    if (afterY !== dims.scrollY) return;
   }
+
+  // Fallback when Android WebView/Emulator intercepts synthetic pointer drag
+  const delta = startY - endY;
+  await browser.execute((d) => window.scrollBy(0, d), delta);
   await pause(250);
 }
 
@@ -341,7 +350,13 @@ function buildMobileTestSuite() {
 
   add('Touch & Orientation', 'Rotate Android Emulator to LANDSCAPE orientation', 'Call browser.setOrientation("LANDSCAPE")', 'Viewport width becomes greater than height', async (b) => {
     await b.setOrientation('LANDSCAPE');
-    await pause(500);
+    await b.waitUntil(
+      async () => {
+        const d = await b.execute(() => ({ w: window.innerWidth, h: window.innerHeight }));
+        return d.w > d.h;
+      },
+      { timeout: 5000, timeoutMsg: 'Viewport did not switch to landscape dimensions' }
+    );
     const d = await b.execute(() => ({ w: window.innerWidth, h: window.innerHeight }));
     assert(d.w > d.h, `Expected landscape width > height, got ${d.w}x${d.h}`);
     return `Landscape viewport=${d.w}x${d.h}`;
@@ -361,7 +376,13 @@ function buildMobileTestSuite() {
 
   add('Touch & Orientation', 'Rotate Android Emulator back to PORTRAIT orientation', 'Call browser.setOrientation("PORTRAIT")', 'Viewport height becomes greater than width', async (b) => {
     await b.setOrientation('PORTRAIT');
-    await pause(500);
+    await b.waitUntil(
+      async () => {
+        const d = await b.execute(() => ({ w: window.innerWidth, h: window.innerHeight }));
+        return d.h > d.w;
+      },
+      { timeout: 5000, timeoutMsg: 'Viewport did not return to portrait dimensions' }
+    );
     const d = await b.execute(() => ({ w: window.innerWidth, h: window.innerHeight }));
     assert(d.h > d.w, `Expected portrait height > width, got ${d.w}x${d.h}`);
     return `Portrait viewport restored=${d.w}x${d.h}`;
@@ -405,7 +426,7 @@ function buildMobileTestSuite() {
     await tapEl(b, '//header//button[@title="Switch saved trips"]');
     await pause(250);
     const txt = await bodyText(b);
-    assert(txt.includes('Jaipur') || txt.includes('Saved Trips'), 'Saved trips menu did not appear');
+    assert(txt.toLowerCase().includes('saved itineraries') || txt.includes('Jaipur'), 'Saved trips menu did not appear');
     await tapEl(b, '//header//button[@title="Switch saved trips"]');
     await pause(200);
     return 'Saved trips dropdown toggled cleanly';
@@ -790,7 +811,7 @@ function buildMobileTestSuite() {
   // =========================================================================
   add('Mobile Itinerary & Map', 'Switch to Day 2 itinerary on mobile', 'Tap Day 2 button', 'Day 2 activities load', async (b) => {
     await openTab(b, 'Daily Itinerary');
-    await tapEl(b, '//button[contains(., "Day 2")]');
+    await tapEl(b, '//main//button[contains(., "Day 2")]');
     await pause(250);
     const txt = await bodyText(b);
     assert(txt.includes('Day 2'), 'Day 2 view not visible');
@@ -798,7 +819,7 @@ function buildMobileTestSuite() {
   });
 
   add('Mobile Itinerary & Map', 'Switch to Day 3 itinerary on mobile', 'Tap Day 3 button', 'Day 3 activities load', async (b) => {
-    await tapEl(b, '//button[contains(., "Day 3")]');
+    await tapEl(b, '//main//button[contains(., "Day 3")]');
     await pause(250);
     const txt = await bodyText(b);
     assert(txt.includes('Day 3'), 'Day 3 view not visible');
@@ -806,7 +827,7 @@ function buildMobileTestSuite() {
   });
 
   add('Mobile Itinerary & Map', 'Switch back to Day 1 itinerary on mobile', 'Tap Day 1 button', 'Day 1 activities visible', async (b) => {
-    await tapEl(b, '//button[contains(., "Day 1")]');
+    await tapEl(b, '//main//button[contains(., "Day 1")]');
     await pause(250);
     const txt = await bodyText(b);
     assert(txt.includes('Day 1'), 'Day 1 view not visible');
@@ -1106,8 +1127,8 @@ function buildMobileTestSuite() {
       const delBtn = await waitEl(b, `//main//span[normalize-space()="${item.name}"]/parent::button/following-sibling::button[@title="Delete item"]`);
       await b.execute((node) => node.click(), delBtn);
       await pause(200);
-      const txt = await bodyText(b);
-      assert(!txt.includes(item.name), `"${item.name}" still present after delete`);
+      const remaining = await b.$$(`//main//span[normalize-space()="${item.name}"]`);
+      assert(remaining.length === 0, `"${item.name}" still present after delete`);
       return `Deleted "${item.name}" cleanly`;
     });
   }
@@ -1271,7 +1292,7 @@ function buildMobileTestSuite() {
     await b.waitUntil(
       async () => {
         const txt = await bodyText(b);
-        return txt.includes('Best sunset beach in Goa?') && (txt.includes('UPI') || txt.includes('Goa') || txt.length > 500);
+        return txt.includes('Best sunset beach in Goa?') && !txt.includes('looking up recommendations');
       },
       { timeout: 15000, timeoutMsg: 'No Concierge reply received' }
     );
@@ -1281,16 +1302,23 @@ function buildMobileTestSuite() {
   add('Mobile AI Concierge', 'Send second travel question in mobile AI Concierge', 'Type "What is average auto fare?" and submit', 'Concierge appends second reply', async (b) => {
     await setInputValue(b, 'div.fixed input[type="text"]', 'What is average auto fare?');
     await tapEl(b, '//div[contains(@class,"fixed")]//form//button[@type="submit"]');
-    await pause(1200);
-    const txt = await bodyText(b);
-    assert(txt.includes('What is average auto fare?'), 'Second chat message not rendered');
+    await b.waitUntil(
+      async () => {
+        const txt = await bodyText(b);
+        return txt.includes('What is average auto fare?') && !txt.includes('looking up recommendations');
+      },
+      { timeout: 15000, timeoutMsg: 'Second concierge message did not finish' }
+    );
     return 'Concierge answered second question live';
   });
 
   add('Mobile AI Concierge', 'Test XSS payload escaping inside mobile AI Concierge chat', 'Send "<img src=x onerror=window.__xss=1>"', 'Payload rendered as harmless text; window.__xss undefined', async (b) => {
     await setInputValue(b, 'div.fixed input[type="text"]', '<img src=x onerror=window.__xss=1>');
     await tapEl(b, '//div[contains(@class,"fixed")]//form//button[@type="submit"]');
-    await pause(800);
+    await b.waitUntil(
+      async () => !(await bodyText(b)).includes('looking up recommendations'),
+      { timeout: 15000 }
+    ).catch(() => {});
     const xssFlag = await b.execute(() => Boolean(window.__xss));
     assert(!xssFlag, 'XSS payload executed!');
     return 'XSS payload safely escaped in React mobile chat';

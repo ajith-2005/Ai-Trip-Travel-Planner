@@ -125,6 +125,8 @@ export const AIConciergeDrawer: React.FC<AIConciergeDrawerProps> = ({ isOpen, on
             type="button"
             onClick={onClose}
             className="p-1.5 text-slate-400 hover:text-white rounded-lg transition cursor-pointer"
+            title="Close"
+            aria-label="Close"
           >
             <X className="w-5 h-5" />
           </button>
