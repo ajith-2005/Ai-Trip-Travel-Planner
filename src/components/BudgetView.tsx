@@ -80,8 +80,8 @@ export const BudgetView: React.FC<BudgetViewProps> = ({ trip, onUpdateTrip }) =>
   return (
     <div className="space-y-6">
       {/* Top Stats Cards in Indian Rupees (₹) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4" data-testid="budget-kpi-grid">
+        <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs" data-testid="kpi-planned-total">
           <div className="flex items-center justify-between text-slate-500 text-xs font-semibold uppercase tracking-wider">
             <span>Planned Total</span>
             <Wallet className="w-4 h-4 text-sky-600" />
@@ -94,7 +94,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({ trip, onUpdateTrip }) =>
           </p>
         </div>
 
-        <div className="bg-sky-50/60 rounded-2xl p-5 border border-sky-200 shadow-xs">
+        <div className="bg-sky-50/60 rounded-2xl p-5 border border-sky-200 shadow-xs" data-testid="kpi-cost-per-day">
           <div className="flex items-center justify-between text-sky-800 text-xs font-semibold uppercase tracking-wider">
             <span>Cost Per Day</span>
             <Calendar className="w-4 h-4 text-sky-600" />
@@ -108,7 +108,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({ trip, onUpdateTrip }) =>
           </p>
         </div>
 
-        <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs">
+        <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs" data-testid="kpi-actual-spend">
           <div className="flex items-center justify-between text-slate-500 text-xs font-semibold uppercase tracking-wider">
             <span>Actual Logged Spend</span>
             <TrendingUp className="w-4 h-4 text-amber-600" />
@@ -122,6 +122,7 @@ export const BudgetView: React.FC<BudgetViewProps> = ({ trip, onUpdateTrip }) =>
         </div>
 
         <div
+          data-testid="kpi-remaining-balance"
           className={`rounded-2xl p-5 border shadow-xs ${
             remaining >= 0 ? 'bg-emerald-50/50 border-emerald-200' : 'bg-rose-50/50 border-rose-200'
           }`}

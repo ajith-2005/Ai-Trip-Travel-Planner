@@ -10,7 +10,7 @@
  *   3. Real Dependency Vulnerability Scan (`npm audit --json`)
  *
  * Generates a formatted 4-sheet Excel Security Assessment Report:
- *   security-tests/reports/security-assessment-report.xlsx
+ *   security-tests/reports/backend-security-report.xlsx
  */
 
 import fs from 'fs';
@@ -28,7 +28,7 @@ const PACKAGE_FILE = path.join(ROOT_DIR, 'package.json');
 const ENV_EXAMPLE_FILE = path.join(ROOT_DIR, '.env.example');
 const BASE_URL = (process.env.BASE_URL || 'http://localhost:3000').replace(/\/+$/, '');
 const REPORT_DIR = path.resolve(__dirname, 'reports');
-const REPORT_PATH = path.join(REPORT_DIR, 'security-assessment-report.xlsx');
+const REPORT_PATH = path.join(REPORT_DIR, 'backend-security-report.xlsx');
 
 function readFileSafe(filePath) {
   try {

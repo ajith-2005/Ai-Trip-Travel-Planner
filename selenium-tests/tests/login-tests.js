@@ -633,7 +633,7 @@ function createSeleniumTestDefinitions(By, Key) {
         const chipBtn = await findByXPath(
           driver,
           By,
-          `//form//span[contains(.,"Quick Select")]/following-sibling::button[@type="button" and normalize-space()="${chip}"]`
+          `//*[@data-testid="origin-quick-chips"]//button[@type="button" and normalize-space()="${chip}"]`
         );
         await safeClick(driver, chipBtn);
         const input = await findByCss(driver, By, 'input[placeholder*="Hyderabad, Delhi NCR"]');
@@ -644,7 +644,7 @@ function createSeleniumTestDefinitions(By, Key) {
     });
   }
 
-  // Test all 6 rendered Top Indian Cities destination quick chips (6 real click + value assertions)
+  // Test all 10 rendered Top Indian Cities destination quick chips (10 real click + value assertions)
   const popularDestChips = [
     ['Jaipur', 'Jaipur'],
     ['Hyderabad', 'Hyderabad'],
@@ -652,6 +652,10 @@ function createSeleniumTestDefinitions(By, Key) {
     ['Goa (North & South)', 'Goa'],
     ['Delhi NCR', 'Delhi'],
     ['Manali', 'Manali'],
+    ['Varanasi', 'Varanasi'],
+    ['Mumbai', 'Mumbai'],
+    ['Bengaluru', 'Bengaluru'],
+    ['Udaipur', 'Udaipur'],
   ];
   for (const [chipLabel, expectedMatch] of popularDestChips) {
     add({
@@ -666,7 +670,7 @@ function createSeleniumTestDefinitions(By, Key) {
         const chipBtn = await findByXPath(
           driver,
           By,
-          `//form//span[contains(.,"Top Indian Cities")]/following-sibling::button[@type="button" and normalize-space()="${chipLabel}"]`
+          `//*[@data-testid="destination-quick-chips"]//button[@type="button" and normalize-space()="${chipLabel}"]`
         );
         await safeClick(driver, chipBtn);
         const destInput = await findByCss(driver, By, 'input[placeholder*="Hyderabad, Jaipur, Munnar"]');
@@ -748,7 +752,7 @@ function createSeleniumTestDefinitions(By, Key) {
       expected: `"${party}" becomes selected party size`,
       priority: 'High',
       run: async (driver) => {
-        const sel = await findByCss(driver, By, 'form select');
+        const sel = await findByCss(driver, By, '[data-testid="party-size-select"]');
         await setSelectValue(driver, sel, party);
         const val = await sel.getAttribute('value');
         assert.strictEqual(val, party, `Expected Party Size "${party}", got "${val}"`);
@@ -788,7 +792,7 @@ function createSeleniumTestDefinitions(By, Key) {
       expected: `"${pLabel}" pace selected cleanly`,
       priority: 'Medium',
       run: async (driver) => {
-        const btn = await findByXPath(driver, By, `//form//button[@type="button" and normalize-space()="${pLabel}"]`);
+        const btn = await findByCss(driver, By, `[data-testid="pace-btn-${pLabel.toLowerCase()}"]`);
         await safeClick(driver, btn);
         return `Selected pace "${pLabel}"`;
       },
@@ -1564,13 +1568,17 @@ function createSeleniumTestDefinitions(By, Key) {
       expected: `"${itemText}" toggles packed state cleanly`,
       priority: 'Medium',
       run: async (driver) => {
-        const itemBtn = await findByXPath(driver, By, `//main//button[.//span[normalize-space()="${itemText}"]]`);
+        const beforeText = await (await findByCss(driver, By, '[data-testid="packing-count"]')).getText();
+        const beforeCount = parseInt((beforeText.match(/^(\d+)/) || ['0', '0'])[1], 10);
+        const itemBtn = await findByXPath(driver, By, `//main//button[@data-testid="packing-item-toggle" and .//span[normalize-space()="${itemText}"]]`);
         await safeClick(driver, itemBtn);
         await driver.sleep(100);
+        const afterText = await (await findByCss(driver, By, '[data-testid="packing-count"]')).getText();
+        const afterCount = parseInt((afterText.match(/^(\d+)/) || ['0', '0'])[1], 10);
         const itemSpan = await findByXPath(driver, By, `//main//span[normalize-space()="${itemText}"]`);
         const spanClass = (await itemSpan.getAttribute('class')) || '';
-        assert.ok(spanClass.includes('line-through'), `Item "${itemText}" did not mark packed after click`);
-        return `Toggled "${itemText}" packed state`;
+        assert.ok(spanClass.includes('line-through') && afterCount === beforeCount + 1, `Item "${itemText}" packed count did not increment (${beforeCount} -> ${afterCount})`);
+        return `Toggled "${itemText}" packed state (${beforeCount} -> ${afterCount})`;
       },
     });
 
@@ -1586,7 +1594,7 @@ function createSeleniumTestDefinitions(By, Key) {
         const delBtn = await findByXPath(
           driver,
           By,
-          `//main//span[normalize-space()="${itemText}"]/parent::button/following-sibling::button[@title="Delete item"]`
+          `//main//span[normalize-space()="${itemText}"]/parent::button/following-sibling::button[@data-testid="packing-item-delete"]`
         );
         await safeClick(driver, delBtn);
         await driver.sleep(100);
@@ -1610,11 +1618,14 @@ function createSeleniumTestDefinitions(By, Key) {
     priority: 'Critical',
     run: async (driver) => {
       await clickTab(driver, By, 'Budget & Expense Log');
-      const text = (await (await findByCss(driver, By, 'main')).getText()).toLowerCase();
-      assert.ok(text.includes('planned total'), 'Planned Total KPI missing');
-      assert.ok(text.includes('cost per day'), 'Cost Per Day KPI missing');
-      assert.ok(text.includes('actual logged spend'), 'Actual Logged Spend KPI missing');
-      assert.ok(text.includes('remaining balance') || text.includes('budget exceeded'), 'Remaining Balance KPI missing');
+      const planned = (await (await findByCss(driver, By, '[data-testid="kpi-planned-total"]')).getText()).toLowerCase();
+      const perDay = (await (await findByCss(driver, By, '[data-testid="kpi-cost-per-day"]')).getText()).toLowerCase();
+      const actual = (await (await findByCss(driver, By, '[data-testid="kpi-actual-spend"]')).getText()).toLowerCase();
+      const remaining = (await (await findByCss(driver, By, '[data-testid="kpi-remaining-balance"]')).getText()).toLowerCase();
+      assert.ok(planned.includes('planned total') && planned.includes('₹'), 'Planned Total KPI missing');
+      assert.ok(perDay.includes('cost per day') && perDay.includes('₹'), 'Cost Per Day KPI missing');
+      assert.ok(actual.includes('actual logged spend') && actual.includes('₹'), 'Actual Logged Spend KPI missing');
+      assert.ok(remaining.includes('remaining balance') || remaining.includes('budget exceeded'), 'Remaining Balance KPI missing');
       return 'All 4 Budget KPI cards rendered with INR amounts';
     },
   });
@@ -1791,7 +1802,8 @@ function createSeleniumTestDefinitions(By, Key) {
     priority: 'High',
     run: async (driver) => {
       await clickTab(driver, By, 'Local Guide');
-      const text = (await (await findByCss(driver, By, 'main')).getText()).toLowerCase();
+      const banner = await findByCss(driver, By, '[data-testid="local-guide-banner"]');
+      const text = (await banner.getText()).toLowerCase();
       assert.ok(text.includes('local cultural & safety guide'), 'Local Guide banner missing');
       return 'Opened Local Guide & Etiquette view';
     },
@@ -1937,9 +1949,9 @@ function createSeleniumTestDefinitions(By, Key) {
       const btn = await findByXPath(driver, By, '//header//button[@title="Export, Print or Share Itinerary"]');
       await safeClick(driver, btn);
       await driver.sleep(200);
-      const modal = await findByXPath(driver, By, '//div[contains(@class,"fixed") and .//h3[contains(.,"Export")]]');
+      const modal = await findByCss(driver, By, '[data-testid="export-modal"]');
       const modalText = (await modal.getText()).toLowerCase();
-      assert.ok(modalText.includes('json') || modalText.includes('export') || modalText.includes('print'), 'Export modal options missing');
+      assert.ok(modalText.includes('json') && modalText.includes('print'), 'Export modal options missing');
       return 'Opened Export & Share modal';
     },
   });
@@ -1963,17 +1975,18 @@ function createSeleniumTestDefinitions(By, Key) {
     module: 'Local Guide & Utilities',
     subModule: 'Share & Export Modal',
     title: 'Verify Export modal includes Download JSON and Print options and closes cleanly',
-    steps: '1. Verify Download JSON button exists\n2. Close Export modal',
+    steps: '1. Verify Download JSON and Print buttons exist and are enabled\n2. Close Export modal',
     testData: 'ExportModal buttons',
-    expected: 'JSON export available and modal closes cleanly',
+    expected: 'JSON export and Print options available and modal closes cleanly',
     priority: 'Medium',
     run: async (driver) => {
-      const modal = await findByXPath(driver, By, '//div[contains(@class,"fixed") and .//h3[contains(.,"Export")]]');
-      const text = (await modal.getText()).toLowerCase();
-      assert.ok(text.includes('json'), 'Download JSON option missing');
+      const jsonBtn = await findByCss(driver, By, '[data-testid="export-json-btn"]');
+      const printBtn = await findByCss(driver, By, '[data-testid="export-print-btn"]');
+      assert.strictEqual(await jsonBtn.isDisplayed(), true, 'Download JSON option missing');
+      assert.strictEqual(await printBtn.isDisplayed(), true, 'Print option missing');
       await closeAnyOpenModal(driver, By);
       await driver.sleep(150);
-      return 'Verified Export JSON option and closed modal cleanly';
+      return 'Verified Export JSON & Print options and closed modal cleanly';
     },
   });
 
@@ -2334,6 +2347,17 @@ async function main() {
         } catch (err) {
           const durationMs = Math.max(1, Math.round(performance.now() - t0));
           const errMsg = err instanceof Error ? err.message.split('\n')[0] : String(err);
+          let evidence = '';
+          try {
+            const shotDir = path.join(REPORT_DIR, 'screenshots');
+            fs.mkdirSync(shotDir, { recursive: true });
+            const shotPath = path.join(shotDir, `${tc.id}.png`);
+            const pngBase64 = await driver.takeScreenshot();
+            fs.writeFileSync(shotPath, pngBase64, 'base64');
+            evidence = `screenshots/${tc.id}.png`;
+          } catch {
+            // ignore screenshot error
+          }
           results.push({
             id: tc.id,
             module: tc.module,
@@ -2343,7 +2367,7 @@ async function main() {
             steps: tc.steps,
             testData: tc.testData,
             expected: tc.expected,
-            actual: 'Assertion / interaction failed',
+            actual: evidence ? `Assertion / interaction failed (screenshot: ${evidence})` : 'Assertion / interaction failed',
             status: 'FAIL',
             failureReason: errMsg,
             priority: tc.priority,

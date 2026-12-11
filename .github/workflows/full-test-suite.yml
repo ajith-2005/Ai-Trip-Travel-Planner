@@ -22,10 +22,10 @@ env:
 
 jobs:
   # ---------------------------------------------------------------------------
-  # 1. Selenium Web Frontend E2E Tests (314 Genuine Chrome WebDriver Cases)
+  # 1. Selenium Web Frontend E2E Tests (318 Genuine Chrome WebDriver Cases)
   # ---------------------------------------------------------------------------
   selenium-web-e2e:
-    name: Selenium Web E2E Tests (314 Cases)
+    name: Selenium Web E2E Tests (318 Cases)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -83,22 +83,39 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      - name: Upload Selenium Failure Diagnostics & Screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: selenium-diagnostics
+          path: |
+            server-selenium.log
+            selenium-tests/reports/screenshots
+          if-no-files-found: ignore
+          retention-days: 14
+
   # ---------------------------------------------------------------------------
-  # 2. Appium Mobile PWA E2E Tests (315 Genuine Android Emulator Cases)
-  #    Scope: Mobile PWA in Chrome Mobile via Appium 2.0 + UiAutomator2
+  # 2. Appium Mobile PWA E2E Tests (319 Genuine Android Emulator Cases)
+  #    Scope: Mobile PWA in Chrome Mobile via Appium 2.19.0 + UiAutomator2 4.2.9
   # ---------------------------------------------------------------------------
   appium-mobile-e2e:
-    name: Appium Mobile PWA E2E Tests (315 Cases)
+    name: Appium Mobile PWA E2E Tests (319 Cases)
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
+      - name: Setup Node.js 20
         uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
+
+      - name: Setup Java JDK 17 for Android SDK & Appium UiAutomator2
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
 
       - name: Enable KVM for hardware-accelerated Android Emulator
         run: |
@@ -114,12 +131,13 @@ jobs:
         working-directory: appium-tests
         run: npm install
 
-      - name: Install Appium 2.0 & UiAutomator2 driver
+      - name: Install Appium 2.19.0 & UiAutomator2 4.2.9 Driver
         run: |
           npm install -g appium@2.19.0
-          appium driver install uiautomator2@3.10.0
+          appium driver install uiautomator2@4.2.9
           appium --version
           appium driver list --installed
+          appium driver doctor uiautomator2 || true
 
       - name: Build production bundle
         run: npm run build
@@ -142,7 +160,7 @@ jobs:
           echo "Server failed to start"
           exit 1
 
-      - name: Boot Android Emulator, Start Appium Server & Run Genuine 315 Mobile PWA Tests
+      - name: Boot Android Emulator, Start Appium Server & Run Genuine Mobile PWA Tests
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 33
@@ -153,13 +171,39 @@ jobs:
           disable-animations: true
           script: |
             set -e
-            adb devices
+            echo "Waiting for Android emulator boot completion..."
+            adb wait-for-device
+            for i in $(seq 1 60); do
+              BOOT_STATE=$(adb shell getprop sys.boot_completed | tr -d '\r')
+              if [ "$BOOT_STATE" = "1" ]; then
+                echo "Android emulator boot completed!"
+                break
+              fi
+              sleep 2
+            done
+
+            adb devices -l
+            adb shell wm dismiss-keyguard || true
+            adb shell input keyevent 82 || true
             adb shell settings put system accelerometer_rotation 1 || true
-            nohup appium --address 127.0.0.1 --port 4723 --allow-insecure chromedriver_autodownload > appium-server.log 2>&1 < /dev/null &
+            adb shell dumpsys package com.android.chrome | grep -i versionName || true
+
+            # Forward emulator localhost:3000 -> host localhost:3000 so Chrome treats PWA as Secure Context
+            TARGET_APP_URL="http://10.0.2.2:3000"
+            if adb reverse tcp:3000 tcp:3000; then
+              echo "adb reverse tcp:3000 tcp:3000 enabled (using http://127.0.0.1:3000)"
+              TARGET_APP_URL="http://127.0.0.1:3000"
+            else
+              echo "adb reverse unavailable, falling back to http://10.0.2.2:3000"
+            fi
+
+            mkdir -p /tmp/appium-chromedriver
+            nohup appium --address 127.0.0.1 --port 4723 --allow-insecure=chromedriver_autodownload,uiautomator2:chromedriver_autodownload > appium-server.log 2>&1 < /dev/null &
+
             APPIUM_READY=0
             for i in $(seq 1 30); do
               if curl -sf http://127.0.0.1:4723/status > /dev/null; then
-                echo "Appium 2.0 server is ready!"
+                echo "Appium 2.19.0 server is ready!"
                 APPIUM_READY=1
                 break
               fi
@@ -170,7 +214,19 @@ jobs:
               cat appium-server.log || true
               exit 1
             fi
-            BASE_URL=http://10.0.2.2:3000 APPIUM_HOST=127.0.0.1 APPIUM_PORT=4723 node appium-tests/app-e2e-tests.js
+
+            set +e
+            BASE_URL="$TARGET_APP_URL" APPIUM_HOST=127.0.0.1 APPIUM_PORT=4723 CHROMEDRIVER_DIR=/tmp/appium-chromedriver node appium-tests/app-e2e-tests.js
+            TEST_EXIT=$?
+            set -e
+
+            if [ "$TEST_EXIT" -ne 0 ]; then
+              echo "=== Last 120 lines of appium-server.log ==="
+              tail -n 120 appium-server.log || true
+              echo "=== Last 60 lines of server-appium.log ==="
+              tail -n 60 server-appium.log || true
+            fi
+            exit "$TEST_EXIT"
 
       - name: Upload Appium Excel Report Artifact
         if: always()
@@ -180,6 +236,18 @@ jobs:
           path: appium-tests/reports/appium-e2e-report.xlsx
           if-no-files-found: error
           retention-days: 30
+
+      - name: Upload Appium Failure Diagnostics & Screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: appium-diagnostics
+          path: |
+            appium-server.log
+            server-appium.log
+            appium-tests/reports/screenshots
+          if-no-files-found: ignore
+          retention-days: 14
 
   # ---------------------------------------------------------------------------
   # 3. Backend Security Assessment (Static + Live Probes + npm audit)
@@ -235,7 +303,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: backend-security-excel-report
-          path: security-tests/reports/security-assessment-report.xlsx
+          path: security-tests/reports/backend-security-report.xlsx
           if-no-files-found: error
           retention-days: 30
 
@@ -312,26 +380,53 @@ jobs:
       - baseline-load-test
     if: always()
     steps:
-      - name: Download all individual Excel report artifacts
+      - name: Download all 4 individual Excel report artifacts
         uses: actions/download-artifact@v4
         with:
+          pattern: '*-excel-report'
           path: all-excel-reports
           merge-multiple: true
 
-      - name: List collected Excel reports & publish Job Summary
+      - name: Verify all 4 Excel reports & publish Job Summary
         run: |
-          ls -lh all-excel-reports
+          mkdir -p all-excel-reports
+          ls -lh all-excel-reports || true
+
+          check_report() {
+            local file="$1"
+            local job_result="$2"
+            if [ -f "all-excel-reports/$file" ]; then
+              echo "Present ($(stat -c%s "all-excel-reports/$file") bytes)"
+            else
+              echo "MISSING (upstream job: $job_result)"
+            fi
+          }
+
+          SEL_STATUS=$(check_report "selenium-e2e-report.xlsx" "${{ needs.selenium-web-e2e.result }}")
+          APP_STATUS=$(check_report "appium-e2e-report.xlsx" "${{ needs.appium-mobile-e2e.result }}")
+          SEC_STATUS=$(check_report "backend-security-report.xlsx" "${{ needs.backend-security-assessment.result }}")
+          LOAD_STATUS=$(check_report "baseline-load-test-report.xlsx" "${{ needs.baseline-load-test.result }}")
+
           {
             echo "## Automated Testing & Excel Report Summary"
             echo ""
-            echo "| Test Suite | Job Result | Excel Report File | Artifact Name |"
-            echo "|---|---|---|---|"
-            echo "| Selenium Web E2E (314 Cases) | \`${{ needs.selenium-web-e2e.result }}\` | \`selenium-e2e-report.xlsx\` | \`selenium-e2e-excel-report\` |"
-            echo "| Appium Mobile PWA E2E (315 Cases) | \`${{ needs.appium-mobile-e2e.result }}\` | \`appium-e2e-report.xlsx\` | \`appium-e2e-excel-report\` |"
-            echo "| Backend Security Assessment | \`${{ needs.backend-security-assessment.result }}\` | \`security-assessment-report.xlsx\` | \`backend-security-excel-report\` |"
-            echo "| Baseline Load Test (100 VUs / 60s) | \`${{ needs.baseline-load-test.result }}\` | \`baseline-load-test-report.xlsx\` | \`baseline-load-test-excel-report\` |"
-            echo "| **All 4 Excel Reports Combined** | **Collected** | **All 4 \`.xlsx\` files** | **\`all-test-excel-reports\`** |"
+            echo "| Test Suite | Job Result | Excel Report File | Report Status | Artifact Name |"
+            echo "|---|---|---|---|---|"
+            echo "| Selenium Web E2E (318 Cases) | \`${{ needs.selenium-web-e2e.result }}\` | \`selenium-e2e-report.xlsx\` | $SEL_STATUS | \`selenium-e2e-excel-report\` |"
+            echo "| Appium Mobile PWA E2E (319 Cases) | \`${{ needs.appium-mobile-e2e.result }}\` | \`appium-e2e-report.xlsx\` | $APP_STATUS | \`appium-e2e-excel-report\` |"
+            echo "| Backend Security Assessment | \`${{ needs.backend-security-assessment.result }}\` | \`backend-security-report.xlsx\` | $SEC_STATUS | \`backend-security-excel-report\` |"
+            echo "| Baseline Load Test (100 VUs / 60s) | \`${{ needs.baseline-load-test.result }}\` | \`baseline-load-test-report.xlsx\` | $LOAD_STATUS | \`baseline-load-test-excel-report\` |"
+            echo "| **All 4 Excel Reports Combined** | **Bundled** | **All collected \`.xlsx\` files** | **See above** | **\`all-test-excel-reports\`** |"
           } >> "$GITHUB_STEP_SUMMARY"
+
+          MISSING=0
+          for f in selenium-e2e-report.xlsx appium-e2e-report.xlsx backend-security-report.xlsx baseline-load-test-report.xlsx; do
+            if [ ! -f "all-excel-reports/$f" ]; then
+              echo "::warning::Missing expected Excel report: $f"
+              MISSING=$((MISSING + 1))
+            fi
+          done
+          echo "Verification complete. Missing Excel reports: $MISSING"
 
       - name: Upload Consolidated Excel Reports Bundle
         uses: actions/upload-artifact@v4

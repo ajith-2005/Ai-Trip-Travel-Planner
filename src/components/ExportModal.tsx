@@ -162,7 +162,10 @@ pause
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div
+      data-testid="export-modal"
+      className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+    >
       <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-100">
         <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
           <div className="flex items-center gap-2">
@@ -214,6 +217,7 @@ pause
             {/* Print / Save to PDF */}
             <button
               type="button"
+              data-testid="export-print-btn"
               onClick={handlePrint}
               className="w-full p-3 rounded-xl border border-slate-200 hover:border-sky-300 hover:bg-sky-50/50 flex items-center justify-between text-left transition group cursor-pointer"
             >
@@ -250,6 +254,7 @@ pause
             {/* Download JSON Backup */}
             <button
               type="button"
+              data-testid="export-json-btn"
               onClick={handleDownloadJSON}
               className="w-full p-3 rounded-xl border border-slate-200 hover:border-sky-300 hover:bg-sky-50/50 flex items-center justify-between text-left transition group cursor-pointer"
             >

@@ -43,7 +43,10 @@ export const CityExplorerModal: React.FC<CityExplorerModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+    <div
+      data-testid="city-explorer-modal"
+      className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+    >
       <div className="bg-white rounded-2xl max-w-4xl w-full shadow-2xl border border-slate-100 overflow-hidden animate-in fade-in zoom-in-95 my-6 flex flex-col max-h-[85vh]">
         {/* Modal Header */}
         <div className="p-5 bg-gradient-to-r from-sky-900 via-indigo-900 to-slate-900 text-white flex items-center justify-between">
@@ -76,6 +79,7 @@ export const CityExplorerModal: React.FC<CityExplorerModalProps> = ({
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
+              data-testid="city-explorer-search"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Search by city name, state, or sights (e.g. Hyderabad, Goa, Taj Mahal, Manali, Munnar)..."

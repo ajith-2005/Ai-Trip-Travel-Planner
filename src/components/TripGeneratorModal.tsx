@@ -483,12 +483,13 @@ export const TripGeneratorModal: React.FC<TripGeneratorModalProps> = ({
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-sm font-medium text-slate-800 shadow-2xs"
               />
               {/* Quick Origin City Chips */}
-              <div className="flex items-center gap-1.5 mt-2 flex-wrap">
+              <div className="flex items-center gap-1.5 mt-2 flex-wrap" data-testid="origin-quick-chips">
                 <span className="text-2xs text-slate-400 font-semibold uppercase tracking-wider">Quick Select:</span>
                 {['Hyderabad', 'Delhi NCR', 'Mumbai', 'Bengaluru', 'Chennai', 'Kolkata', 'Pune', 'Ahmedabad'].map(orig => (
                   <button
                     key={orig}
                     type="button"
+                    data-testid={`origin-chip-${orig.split(' ')[0].toLowerCase()}`}
                     onClick={() => setOriginCity(orig)}
                     className="text-2xs px-2.5 py-1 rounded-full bg-slate-100 hover:bg-emerald-50 hover:text-emerald-700 text-slate-600 transition cursor-pointer font-medium"
                   >
@@ -569,12 +570,13 @@ export const TripGeneratorModal: React.FC<TripGeneratorModalProps> = ({
               )}
 
               {/* Quick Indian Destination Pills */}
-              <div className="flex items-center gap-1.5 mt-2 flex-wrap">
+              <div className="flex items-center gap-1.5 mt-2 flex-wrap" data-testid="destination-quick-chips">
                 <span className="text-2xs text-slate-400 font-semibold uppercase tracking-wider">Top Indian Cities:</span>
-                {POPULAR_INDIAN_DESTINATIONS.slice(0, 6).map((pop) => (
+                {POPULAR_INDIAN_DESTINATIONS.map((pop) => (
                   <button
                     key={pop}
                     type="button"
+                    data-testid={`dest-chip-${pop.split(',')[0].toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
                     onClick={() => {
                       setDestination(pop);
                       setShowSuggestions(false);
@@ -659,6 +661,8 @@ export const TripGeneratorModal: React.FC<TripGeneratorModalProps> = ({
                   Party Size
                 </label>
                 <select
+                  data-testid="party-size-select"
+                  aria-label="Party Size"
                   value={partySize}
                   onChange={(e) => setPartySize(e.target.value)}
                   className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-sky-500 text-sm text-slate-700 bg-white shadow-2xs"
@@ -673,11 +677,12 @@ export const TripGeneratorModal: React.FC<TripGeneratorModalProps> = ({
                 <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">
                   Itinerary Pace
                 </label>
-                <div className="grid grid-cols-3 gap-1.5">
+                <div className="grid grid-cols-3 gap-1.5" data-testid="trip-pace-group">
                   {['Relaxed', 'Balanced', 'Action-Packed'].map((p) => (
                     <button
                       key={p}
                       type="button"
+                      data-testid={`pace-btn-${p.toLowerCase()}`}
                       onClick={() => setPace(p)}
                       className={`py-2 px-1 text-center rounded-xl text-xs font-medium transition cursor-pointer ${
                         pace === p

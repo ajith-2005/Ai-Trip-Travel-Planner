@@ -117,10 +117,10 @@ export const PackingListView: React.FC<PackingListViewProps> = ({ trip, onUpdate
         {/* Progress Bar */}
         <div className="mt-5 pt-4 border-t border-slate-100">
           <div className="flex items-center justify-between text-xs font-medium text-slate-600 mb-2">
-            <span>
+            <span data-testid="packing-count">
               {packedItems} of {totalItems} items packed
             </span>
-            <span className="font-bold text-sky-600">{progressPercent}% complete</span>
+            <span data-testid="packing-percent" className="font-bold text-sky-600">{progressPercent}% complete</span>
           </div>
           <div className="w-full h-3 bg-slate-100 rounded-full overflow-hidden border border-slate-200">
             <div
@@ -184,12 +184,14 @@ export const PackingListView: React.FC<PackingListViewProps> = ({ trip, onUpdate
                     category.items.map(item => (
                       <div
                         key={item.id}
+                        data-testid="packing-item-row"
                         className={`flex items-center justify-between p-2 rounded-xl transition ${
                           item.packed ? 'bg-slate-50 text-slate-400' : 'hover:bg-slate-50/80 text-slate-700'
                         }`}
                       >
                         <button
                           type="button"
+                          data-testid="packing-item-toggle"
                           onClick={() => toggleItemPacked(catIndex, item.id)}
                           className="flex items-center gap-2.5 flex-1 text-left cursor-pointer"
                         >
@@ -205,6 +207,7 @@ export const PackingListView: React.FC<PackingListViewProps> = ({ trip, onUpdate
 
                         <button
                           type="button"
+                          data-testid="packing-item-delete"
                           onClick={() => handleDeleteItem(catIndex, item.id)}
                           className="text-slate-400 hover:text-rose-500 p-1 transition cursor-pointer"
                           title="Delete item"

@@ -31,8 +31,9 @@ const __dirname = path.dirname(__filename);
 
 const BASE_URL = APPIUM_CONFIG.appUrl;
 const REPORT_DIR = path.resolve(__dirname, 'reports');
+const SCREENSHOT_DIR = path.join(REPORT_DIR, 'screenshots');
 const REPORT_PATH = path.join(REPORT_DIR, 'appium-e2e-report.xlsx');
-const WAIT_MS = Number(process.env.APPIUM_WAIT_MS || 12000);
+const WAIT_MS = Number(process.env.APPIUM_WAIT_MS || 15000);
 
 // ---------------------------------------------------------------------------
 // Assertion & Mobile Interaction Helpers
@@ -606,7 +607,7 @@ function buildMobileTestSuite() {
   const ORIGIN_CHIPS = ['Hyderabad', 'Delhi', 'Mumbai', 'Bengaluru', 'Chennai', 'Kolkata', 'Pune', 'Ahmedabad'];
   for (const orig of ORIGIN_CHIPS) {
     add('Mobile Trip Generator', `Select origin city chip "${orig}"`, `Tap "${orig}" origin quick chip`, `Origin field updates to "${orig}"`, async (b) => {
-      await tapEl(b, `//form//span[contains(.,"Quick Select")]/following-sibling::button[@type="button" and normalize-space()="${orig}"]`);
+      await tapEl(b, `//*[@data-testid="origin-quick-chips"]//button[@type="button" and normalize-space()="${orig}"]`);
       await pause(120);
       const val = await (await waitEl(b, 'div.fixed input[placeholder*="Hyderabad, Delhi NCR"]')).getValue();
       assert(val.includes(orig), `Expected origin "${orig}", got "${val}"`);
@@ -621,10 +622,14 @@ function buildMobileTestSuite() {
     ['Goa (North & South)', 'Goa'],
     ['Delhi NCR', 'Delhi'],
     ['Manali', 'Manali'],
+    ['Varanasi', 'Varanasi'],
+    ['Mumbai', 'Mumbai'],
+    ['Bengaluru', 'Bengaluru'],
+    ['Udaipur', 'Udaipur'],
   ];
   for (const [dest, match] of DEST_CHIPS) {
     add('Mobile Trip Generator', `Select destination quick chip "${dest}"`, `Tap "${dest}" quick chip`, `Destination input reflects "${dest}"`, async (b) => {
-      await tapEl(b, `//form//span[contains(.,"Top Indian Cities")]/following-sibling::button[@type="button" and normalize-space()="${dest}"]`);
+      await tapEl(b, `//*[@data-testid="destination-quick-chips"]//button[@type="button" and normalize-space()="${dest}"]`);
       await pause(120);
       const val = await (await waitEl(b, 'div.fixed input[placeholder*="Hyderabad, Jaipur, Munnar"]')).getValue();
       assert(val.toLowerCase().includes(match.toLowerCase()), `Destination mismatch: "${val}"`);
@@ -657,7 +662,7 @@ function buildMobileTestSuite() {
   const PARTY_SIZES = ['Solo Traveler', 'Couple', 'Family with Kids', 'Group of Friends'];
   for (const p of PARTY_SIZES) {
     add('Mobile Trip Generator', `Select "${p}" party size option`, `Select "${p}" in Party Size dropdown`, `Party size "${p}" selected`, async (b) => {
-      const sel = await setSelectValue(b, 'div.fixed form select', p);
+      const sel = await setSelectValue(b, '[data-testid="party-size-select"]', p);
       await pause(100);
       const val = await sel.getValue();
       assert(val === p, `Expected party size "${p}", got "${val}"`);
@@ -677,7 +682,7 @@ function buildMobileTestSuite() {
   const PACES = ['Relaxed', 'Balanced', 'Action-Packed'];
   for (const pace of PACES) {
     add('Mobile Trip Generator', `Select "${pace}" itinerary pace on mobile`, `Tap "${pace}" button`, `Pace "${pace}" active`, async (b) => {
-      await tapEl(b, `//div[contains(@class,"fixed")]//form//button[@type="button" and normalize-space()="${pace}"]`);
+      await tapEl(b, `[data-testid="pace-btn-${pace.toLowerCase()}"]`);
       await pause(100);
       return `Pace "${pace}" selected`;
     });
@@ -1118,16 +1123,17 @@ function buildMobileTestSuite() {
     });
 
     add('Mobile Packing Checklist', `Toggle packed status for "${item.name}"`, `Tap checkbox row for "${item.name}"`, `"${item.name}" checked state toggles`, async (b) => {
-      await tapEl(b, `//main//span[normalize-space()="${item.name}"]`);
+      const toggleBtn = await waitEl(b, `//*[@data-testid="packing-item-row" and .//span[normalize-space()="${item.name}"]]//button[@data-testid="packing-item-toggle"]`);
+      await browserClickSafe(b, toggleBtn);
       await pause(150);
       return `Toggled packed state for "${item.name}"`;
     });
 
     add('Mobile Packing Checklist', `Delete custom packing item "${item.name}"`, `Tap delete button on "${item.name}" row`, `"${item.name}" removed from list`, async (b) => {
-      const delBtn = await waitEl(b, `//main//span[normalize-space()="${item.name}"]/parent::button/following-sibling::button[@title="Delete item"]`);
+      const delBtn = await waitEl(b, `//*[@data-testid="packing-item-row" and .//span[normalize-space()="${item.name}"]]//button[@data-testid="packing-item-delete"]`);
       await b.execute((node) => node.click(), delBtn);
       await pause(200);
-      const remaining = await b.$$(`//main//span[normalize-space()="${item.name}"]`);
+      const remaining = await b.$$(`//*[@data-testid="packing-item-row" and .//span[normalize-space()="${item.name}"]]`);
       assert(remaining.length === 0, `"${item.name}" still present after delete`);
       return `Deleted "${item.name}" cleanly`;
     });
@@ -1420,23 +1426,32 @@ async function executeSuite(testCases) {
   let sessionError = null;
   let deviceInfo = `${APPIUM_CONFIG.androidCapabilities['appium:deviceName']} (UiAutomator2 / Chrome Mobile)`;
 
-  try {
-    const { remote } = await import('webdriverio');
-    browser = await remote({
-      protocol: 'http',
-      hostname: APPIUM_CONFIG.hostname,
-      port: APPIUM_CONFIG.port,
-      path: APPIUM_CONFIG.path,
-      logLevel: 'error',
-      connectionRetryTimeout: 120000,
-      connectionRetryCount: 2,
-      capabilities: APPIUM_CONFIG.androidCapabilities,
-    });
-    const caps = browser.capabilities || {};
-    deviceInfo = `${caps.deviceModel || caps.deviceName || 'Android Emulator'} | Android ${caps.platformVersion || 'API 33'} | Chrome Mobile (UiAutomator2)`;
-  } catch (err) {
-    sessionError = err?.message || String(err);
-    console.error(`[Appium] Could not establish Appium 2.0 / Android Emulator session: ${sessionError}`);
+  const { remote } = await import('webdriverio');
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    try {
+      console.log(`[Appium] Establishing UiAutomator2 + Chrome Mobile session (attempt ${attempt}/2)...`);
+      browser = await remote({
+        protocol: 'http',
+        hostname: APPIUM_CONFIG.hostname,
+        port: APPIUM_CONFIG.port,
+        path: APPIUM_CONFIG.path,
+        logLevel: 'warn',
+        connectionRetryTimeout: 180000,
+        connectionRetryCount: 2,
+        capabilities: APPIUM_CONFIG.androidCapabilities,
+      });
+      const caps = browser.capabilities || {};
+      deviceInfo = `${caps.deviceModel || caps.deviceName || 'Android Emulator'} | Android ${caps.platformVersion || 'API 33'} | Chrome Mobile (UiAutomator2)`;
+      sessionError = null;
+      console.log(`[Appium] Connected to live mobile device: ${deviceInfo}`);
+      break;
+    } catch (err) {
+      sessionError = err?.message || String(err);
+      console.error(`[Appium] Attempt ${attempt}/2 failed: ${sessionError}`);
+      if (attempt < 2) {
+        await pause(5000);
+      }
+    }
   }
 
   const results = [];
@@ -1455,6 +1470,7 @@ async function executeSuite(testCases) {
         status: 'BLOCKED',
         durationMs: 0,
         failureReason: sessionError,
+        evidence: '',
       });
     }
     return {
@@ -1482,10 +1498,21 @@ async function executeSuite(testCases) {
           status: 'PASS',
           durationMs,
           failureReason: '',
+          evidence: '',
         });
       } catch (err) {
         const durationMs = Number((performance.now() - start).toFixed(2));
         const msg = err?.message || String(err);
+        let evidencePath = '';
+        try {
+          fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
+          const png = await browser.takeScreenshot();
+          const shotFile = path.join(SCREENSHOT_DIR, `${tc.id}.png`);
+          fs.writeFileSync(shotFile, Buffer.from(png, 'base64'));
+          evidencePath = `screenshots/${tc.id}.png`;
+        } catch {
+          // ignore screenshot errors if session dropped
+        }
         console.error(`  [FAIL] ${tc.id} (${tc.title}): ${msg}`);
         results.push({
           id: tc.id,
@@ -1497,6 +1524,7 @@ async function executeSuite(testCases) {
           status: 'FAIL',
           durationMs,
           failureReason: msg,
+          evidence: evidencePath,
         });
       }
     }
@@ -1626,6 +1654,7 @@ async function generateExcelReport(runData) {
     { header: 'Status', key: 'status', width: 12 },
     { header: 'Duration (ms)', key: 'durationMs', width: 14 },
     { header: 'Failure / Block Reason', key: 'failureReason', width: 38 },
+    { header: 'Evidence', key: 'evidence', width: 26 },
   ];
 
   const dHeader = detailsSheet.getRow(1);
@@ -1654,7 +1683,7 @@ async function generateExcelReport(runData) {
     row.getCell('durationMs').alignment = { horizontal: 'center', vertical: 'middle' };
   }
 
-  detailsSheet.autoFilter = { from: 'A1', to: `I${results.length + 1}` };
+  detailsSheet.autoFilter = { from: 'A1', to: `J${results.length + 1}` };
 
   await workbook.xlsx.writeFile(REPORT_PATH);
   return { total, passed, failed, blocked, passRate, totalDurationMs, reportPath: REPORT_PATH };

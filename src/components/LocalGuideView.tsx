@@ -24,7 +24,10 @@ export const LocalGuideView: React.FC<LocalGuideViewProps> = ({ trip }) => {
   return (
     <div className="space-y-6">
       {/* Header Banner */}
-      <div className="bg-gradient-to-r from-sky-800 to-indigo-900 text-white rounded-2xl p-6 sm:p-7 shadow-xs">
+      <div
+        data-testid="local-guide-banner"
+        className="bg-gradient-to-r from-sky-800 to-indigo-900 text-white rounded-2xl p-6 sm:p-7 shadow-xs"
+      >
         <div className="flex items-center gap-2 text-sky-200 text-xs font-semibold uppercase tracking-wider mb-1">
           <BookOpen className="w-4 h-4" /> Local Cultural & Safety Guide
         </div>
