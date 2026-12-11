@@ -1,0 +1,13 @@
+{
+  "name": "ai-smart-travel-planner-load-tests",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Baseline load testing suite (100 virtual users for 1 minute) with RPS, Avg/Min/Max latency metrics and Excel report generation",
+  "scripts": {
+    "test": "node baseline-load-test.js"
+  },
+  "dependencies": {
+    "exceljs": "^4.4.0"
+  }
+}

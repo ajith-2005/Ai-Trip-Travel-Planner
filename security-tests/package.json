@@ -1,0 +1,13 @@
+{
+  "name": "ai-smart-travel-planner-security-tests",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Defensive backend security assessment suite and Excel report generator for AI Smart Travel Planner",
+  "scripts": {
+    "test": "node security-audit.js"
+  },
+  "dependencies": {
+    "exceljs": "^4.4.0"
+  }
+}

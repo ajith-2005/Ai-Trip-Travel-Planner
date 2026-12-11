@@ -1,0 +1,394 @@
+import React, { useState, useEffect } from 'react';
+import { TripPlan, CityPreset } from './types';
+import { 
+  getSavedTrips, 
+  saveTrip, 
+  deleteTrip, 
+  getActiveTripId, 
+  setActiveTripId, 
+  INITIAL_SAMPLE_TRIP 
+} from './utils/storage';
+import { Header } from './components/Header';
+import { ItineraryView } from './components/ItineraryView';
+import { PackingListView } from './components/PackingListView';
+import { BudgetView } from './components/BudgetView';
+import { LocalGuideView } from './components/LocalGuideView';
+import { TransitBreakdownView } from './components/TransitBreakdownView';
+import { TripGeneratorModal } from './components/TripGeneratorModal';
+import { CityExplorerModal } from './components/CityExplorerModal';
+import { ExportModal } from './components/ExportModal';
+import { AIConciergeDrawer } from './components/AIConciergeDrawer';
+import { LiveVoiceModal } from './components/LiveVoiceModal';
+import { AudioTranscriberModal } from './components/AudioTranscriberModal';
+import { OfflineIndicator } from './components/OfflineIndicator';
+import {
+  Calendar,
+  Luggage,
+  Wallet,
+  BookOpen,
+  Sparkles,
+  Plus,
+  Building2,
+  MapPin,
+  Navigation,
+  Radio,
+  Mic
+} from 'lucide-react';
+
+type TabType = 'itinerary' | 'transit' | 'packing' | 'budget' | 'guide';
+
+export default function App() {
+  const [savedTrips, setSavedTrips] = useState<TripPlan[]>([]);
+  const [currentTrip, setCurrentTrip] = useState<TripPlan | null>(null);
+  const [activeTab, setActiveTab] = useState<TabType>('itinerary');
+
+  // Modals
+  const [isGeneratorOpen, setIsGeneratorOpen] = useState(false);
+  const [isCityExplorerOpen, setIsCityExplorerOpen] = useState(false);
+  const [selectedCityForPlan, setSelectedCityForPlan] = useState<CityPreset | null>(null);
+  const [isExportOpen, setIsExportOpen] = useState(false);
+  const [isConciergeOpen, setIsConciergeOpen] = useState(false);
+  const [isLiveVoiceOpen, setIsLiveVoiceOpen] = useState(false);
+  const [isTranscriberOpen, setIsTranscriberOpen] = useState(false);
+
+  // Initialize trips on mount
+  useEffect(() => {
+    let trips = getSavedTrips();
+    if (trips.length === 0) {
+      saveTrip(INITIAL_SAMPLE_TRIP);
+      trips = [INITIAL_SAMPLE_TRIP];
+    }
+    setSavedTrips(trips);
+
+    const activeId = getActiveTripId();
+    const found = trips.find(t => t.id === activeId) || trips[0];
+    setCurrentTrip(found);
+  }, []);
+
+  const handleSelectTrip = (tripId: string) => {
+    const trip = savedTrips.find(t => t.id === tripId);
+    if (trip) {
+      setCurrentTrip(trip);
+      setActiveTripId(trip.id);
+    }
+  };
+
+  const handleUpdateTrip = (updated: TripPlan) => {
+    saveTrip(updated);
+    setCurrentTrip(updated);
+    setSavedTrips(prev => prev.map(t => (t.id === updated.id ? updated : t)));
+  };
+
+  const handleTripGenerated = (newTrip: TripPlan) => {
+    saveTrip(newTrip);
+    setCurrentTrip(newTrip);
+    setSavedTrips(prev => [newTrip, ...prev]);
+    setActiveTab('itinerary');
+  };
+
+  const handleDeleteTrip = (tripId: string) => {
+    const updated = deleteTrip(tripId);
+    setSavedTrips(updated);
+    if (currentTrip?.id === tripId) {
+      setCurrentTrip(updated[0] || null);
+    }
+  };
+
+  const handleImportTrip = (imported: TripPlan) => {
+    const withId: TripPlan = {
+      ...imported,
+      id: `trip-import-${Date.now()}`
+    };
+    saveTrip(withId);
+    setCurrentTrip(withId);
+    setSavedTrips(prev => [withId, ...prev]);
+    setActiveTab('itinerary');
+  };
+
+  const handlePickCityFromExplorer = (city: CityPreset) => {
+    setSelectedCityForPlan(city);
+    setIsCityExplorerOpen(false);
+    setIsGeneratorOpen(true);
+  };
+
+  const handlePlanTripFromVoice = (transcript: string) => {
+    // Open generator modal with voice transcript as context
+    setIsGeneratorOpen(true);
+  };
+
+  // Packing stats
+  const totalPackingItems = currentTrip?.packingCategories.reduce((acc, cat) => acc + cat.items.length, 0) || 0;
+  const packedPackingItems = currentTrip?.packingCategories.reduce((acc, cat) => acc + cat.items.filter(i => i.packed).length, 0) || 0;
+
+  return (
+    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col font-sans selection:bg-sky-500 selection:text-white">
+      {/* Top Header */}
+      <Header
+        currentTrip={currentTrip}
+        savedTrips={savedTrips}
+        onSelectTrip={handleSelectTrip}
+        onOpenNewTripModal={() => {
+          setSelectedCityForPlan(null);
+          setIsGeneratorOpen(true);
+        }}
+        onOpenCityExplorer={() => setIsCityExplorerOpen(true)}
+        onOpenExportModal={() => setIsExportOpen(true)}
+        onToggleConcierge={() => setIsConciergeOpen(!isConciergeOpen)}
+        isConciergeOpen={isConciergeOpen}
+        onDeleteTrip={handleDeleteTrip}
+        onOpenLiveVoice={() => setIsLiveVoiceOpen(true)}
+        onOpenTranscriber={() => setIsTranscriberOpen(true)}
+      />
+
+      {/* Main Content Area */}
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+        {/* Tab Navigation Controls */}
+        {currentTrip ? (
+          <>
+            <div className="flex items-center gap-2 border-b border-slate-200 overflow-x-auto no-print pb-1 scrollbar-none">
+              <button
+                type="button"
+                onClick={() => setActiveTab('itinerary')}
+                className={`flex items-center gap-2 px-4 py-3 font-semibold text-xs sm:text-sm border-b-2 transition whitespace-nowrap cursor-pointer ${
+                  activeTab === 'itinerary'
+                    ? 'border-sky-600 text-sky-700 bg-sky-50/50 rounded-t-xl'
+                    : 'border-transparent text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                <Calendar className="w-4 h-4" />
+                <span>Daily Itinerary & Map</span>
+                <span className="text-2xs font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                  {currentTrip.days.length} Days
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('transit')}
+                className={`flex items-center gap-2 px-4 py-3 font-semibold text-xs sm:text-sm border-b-2 transition whitespace-nowrap cursor-pointer ${
+                  activeTab === 'transit'
+                    ? 'border-sky-600 text-sky-700 bg-sky-50/50 rounded-t-xl'
+                    : 'border-transparent text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                <Navigation className="w-4 h-4 text-emerald-600" />
+                <span>Travel Route (Flight/Train/Bus/Car/Bike)</span>
+                {currentTrip.intercityTransit && (
+                  <span className="text-2xs font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
+                    ~{currentTrip.intercityTransit.distanceKm} km
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('packing')}
+                className={`flex items-center gap-2 px-4 py-3 font-semibold text-xs sm:text-sm border-b-2 transition whitespace-nowrap cursor-pointer ${
+                  activeTab === 'packing'
+                    ? 'border-sky-600 text-sky-700 bg-sky-50/50 rounded-t-xl'
+                    : 'border-transparent text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                <Luggage className="w-4 h-4" />
+                <span>Packing Checklist</span>
+                <span className="text-2xs font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                  {packedPackingItems}/{totalPackingItems} packed
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('budget')}
+                className={`flex items-center gap-2 px-4 py-3 font-semibold text-xs sm:text-sm border-b-2 transition whitespace-nowrap cursor-pointer ${
+                  activeTab === 'budget'
+                    ? 'border-sky-600 text-sky-700 bg-sky-50/50 rounded-t-xl'
+                    : 'border-transparent text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                <Wallet className="w-4 h-4" />
+                <span>Budget & Expense Log</span>
+                <span className="text-2xs font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
+                  ₹{currentTrip.budgetBreakdown?.estimatedTotal?.toLocaleString('en-IN') || '31,000'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('guide')}
+                className={`flex items-center gap-2 px-4 py-3 font-semibold text-xs sm:text-sm border-b-2 transition whitespace-nowrap cursor-pointer ${
+                  activeTab === 'guide'
+                    ? 'border-sky-600 text-sky-700 bg-sky-50/50 rounded-t-xl'
+                    : 'border-transparent text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                <BookOpen className="w-4 h-4" />
+                <span>Local Guide & Etiquette</span>
+              </button>
+            </div>
+
+            {/* Active Tab Views */}
+            <div className="pt-2">
+              {activeTab === 'itinerary' && (
+                <ItineraryView
+                  trip={currentTrip}
+                  onUpdateTrip={handleUpdateTrip}
+                />
+              )}
+
+              {activeTab === 'transit' && (
+                <TransitBreakdownView
+                  trip={currentTrip}
+                  onUpdateTrip={handleUpdateTrip}
+                />
+              )}
+
+              {activeTab === 'packing' && (
+                <PackingListView
+                  trip={currentTrip}
+                  onUpdateTrip={handleUpdateTrip}
+                />
+              )}
+
+              {activeTab === 'budget' && (
+                <BudgetView
+                  trip={currentTrip}
+                  onUpdateTrip={handleUpdateTrip}
+                />
+              )}
+
+              {activeTab === 'guide' && (
+                <LocalGuideView trip={currentTrip} />
+              )}
+            </div>
+          </>
+        ) : (
+          <div className="text-center py-20 bg-white rounded-2xl border border-slate-200 p-8 space-y-4">
+            <div className="w-16 h-16 rounded-full bg-sky-50 text-sky-600 mx-auto flex items-center justify-center">
+              <Calendar className="w-8 h-8" />
+            </div>
+            <h3 className="text-xl font-bold text-slate-800">No Trips Currently Open</h3>
+            <p className="text-slate-500 text-sm max-w-md mx-auto">
+              Plan your travel anywhere in India or across the globe in Indian Rupees (₹) with route maps and price estimations.
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setIsLiveVoiceOpen(true)}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-indigo-900 to-slate-900 text-white font-semibold text-sm shadow-md hover:from-indigo-800 hover:to-slate-800 transition cursor-pointer"
+                title="Start voice conversation with gemini-3.8-live"
+              >
+                <Radio className="w-4 h-4 text-indigo-400 animate-pulse" />
+                <span>Live Voice Concierge</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsTranscriberOpen(true)}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-sky-300 bg-sky-50 text-sky-800 font-semibold text-sm hover:bg-sky-100 transition cursor-pointer"
+                title="Transcribe speech with gemini-3.5-transcribe"
+              >
+                <Mic className="w-4 h-4 text-sky-600" />
+                <span>Transcribe Speech</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsCityExplorerOpen(true)}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-300 text-slate-700 font-semibold text-sm hover:bg-slate-50 transition cursor-pointer"
+              >
+                <Building2 className="w-4 h-4 text-sky-600" />
+                <span>Explore Cities</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedCityForPlan(null);
+                  setIsGeneratorOpen(true);
+                }}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-sky-600 text-white font-semibold text-sm shadow-md hover:bg-sky-700 transition cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Plan New Trip</span>
+              </button>
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* Footer */}
+      <footer className="border-t border-slate-200 bg-white py-6 text-center text-xs text-slate-400 no-print">
+        <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <span className="font-semibold text-slate-700">AI Smart Travel Planner</span>
+            <span>• Built for Indian & Global Cities in ₹ INR</span>
+          </div>
+          <div className="flex items-center gap-4 text-slate-500">
+            <span>Leaflet Route Maps</span>
+            <span>• Itemized Price Estimates</span>
+            <span>• Packing Checklists</span>
+          </div>
+        </div>
+      </footer>
+
+      {/* City Explorer Modal */}
+      <CityExplorerModal
+        isOpen={isCityExplorerOpen}
+        onClose={() => setIsCityExplorerOpen(false)}
+        onSelectCity={handlePickCityFromExplorer}
+      />
+
+      {/* AI Concierge Drawer */}
+      {currentTrip && (
+        <AIConciergeDrawer
+          isOpen={isConciergeOpen}
+          onClose={() => setIsConciergeOpen(false)}
+          trip={currentTrip}
+          onOpenLiveVoice={() => setIsLiveVoiceOpen(true)}
+        />
+      )}
+
+      {/* Trip Generator Modal */}
+      <TripGeneratorModal
+        isOpen={isGeneratorOpen}
+        onClose={() => {
+          setIsGeneratorOpen(false);
+          setSelectedCityForPlan(null);
+        }}
+        onTripGenerated={handleTripGenerated}
+        onOpenCityExplorer={() => {
+          setIsGeneratorOpen(false);
+          setIsCityExplorerOpen(true);
+        }}
+        initialCity={selectedCityForPlan}
+        onOpenLiveVoice={() => setIsLiveVoiceOpen(true)}
+        onOpenTranscriber={() => setIsTranscriberOpen(true)}
+      />
+
+      {/* Export / Share Modal */}
+      {currentTrip && (
+        <ExportModal
+          isOpen={isExportOpen}
+          onClose={() => setIsExportOpen(false)}
+          trip={currentTrip}
+          onImportTrip={handleImportTrip}
+        />
+      )}
+
+      {/* Live Voice Concierge Modal (gemini-3.8-live) */}
+      <LiveVoiceModal
+        isOpen={isLiveVoiceOpen}
+        onClose={() => setIsLiveVoiceOpen(false)}
+        destination={currentTrip?.destination || 'India'}
+        onPlanTripFromVoice={handlePlanTripFromVoice}
+      />
+
+      {/* Audio Transcriber Modal (gemini-3.5-transcribe) */}
+      <AudioTranscriberModal
+        isOpen={isTranscriberOpen}
+        onClose={() => setIsTranscriberOpen(false)}
+        onPlanTripFromTranscript={handlePlanTripFromVoice}
+      />
+
+      {/* Offline Connectivity Indicator */}
+      <OfflineIndicator />
+    </div>
+  );
+}

@@ -1,0 +1,8 @@
+{
+  "name": "AI Smart Travel Planner",
+  "description": "Intelligent travel planner that generates custom multi-day itineraries, smart packing checklists, budget breakdowns, and local concierge tips.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

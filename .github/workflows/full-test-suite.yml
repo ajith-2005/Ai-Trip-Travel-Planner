@@ -1,0 +1,288 @@
+name: Full QA, Security & Load Test Suite
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      load_vus:
+        description: 'Number of concurrent virtual users for baseline load test'
+        required: false
+        default: '100'
+      load_duration_sec:
+        description: 'Baseline load test duration in seconds'
+        required: false
+        default: '60'
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: '20'
+  BASE_URL: 'http://localhost:3000'
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # 1. Selenium Web Frontend E2E Tests (320 Test Cases -> Excel Report)
+  # ---------------------------------------------------------------------------
+  selenium-web-e2e:
+    name: Selenium Web E2E Tests (320 Cases)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install application dependencies
+        run: npm install
+
+      - name: Install Selenium test dependencies
+        working-directory: selenium-tests
+        run: npm install
+
+      - name: Build application
+        run: npm run build
+
+      - name: Start server in background and wait for health check
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          nohup env NODE_ENV=production npm start > server.log 2>&1 < /dev/null &
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:3000/api/health > /dev/null; then
+              echo "Server is healthy!"
+              exit 0
+            fi
+            sleep 1
+          done
+          cat server.log || true
+          echo "Server failed to start"
+          exit 1
+
+      - name: Run Selenium E2E Tests & Generate Excel Report
+        env:
+          BASE_URL: http://localhost:3000
+          HEADLESS: 'true'
+        run: node selenium-tests/tests/login-tests.js
+
+      - name: Upload Selenium Excel Report Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: selenium-e2e-excel-report
+          path: selenium-tests/reports/selenium-e2e-report.xlsx
+          if-no-files-found: error
+          retention-days: 30
+
+  # ---------------------------------------------------------------------------
+  # 2. Appium Mobile / PWA Frontend E2E Tests (320 Test Cases -> Excel Report)
+  # ---------------------------------------------------------------------------
+  appium-mobile-e2e:
+    name: Appium Mobile E2E Tests (320 Cases)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install application dependencies
+        run: npm install
+
+      - name: Install Appium test dependencies
+        working-directory: appium-tests
+        run: npm install
+
+      - name: Build application
+        run: npm run build
+
+      - name: Start server in background and wait for health check
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          nohup env NODE_ENV=production npm start > server.log 2>&1 < /dev/null &
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:3000/api/health > /dev/null; then
+              echo "Server is healthy!"
+              exit 0
+            fi
+            sleep 1
+          done
+          cat server.log || true
+          echo "Server failed to start"
+          exit 1
+
+      - name: Run Appium Mobile E2E Tests & Generate Excel Report
+        env:
+          BASE_URL: http://localhost:3000
+        run: node appium-tests/app-e2e-tests.js
+
+      - name: Upload Appium Excel Report Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: appium-e2e-excel-report
+          path: appium-tests/reports/appium-e2e-report.xlsx
+          if-no-files-found: error
+          retention-days: 30
+
+  # ---------------------------------------------------------------------------
+  # 3. Backend Security Assessment & Compliance Audit (-> Excel Report)
+  # ---------------------------------------------------------------------------
+  backend-security-assessment:
+    name: Backend Security Assessment
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install application dependencies
+        run: npm install
+
+      - name: Install Security Audit dependencies
+        working-directory: security-tests
+        run: npm install
+
+      - name: Build application
+        run: npm run build
+
+      - name: Start server in background and wait for health check
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          nohup env NODE_ENV=production npm start > server.log 2>&1 < /dev/null &
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:3000/api/health > /dev/null; then
+              echo "Server is healthy!"
+              exit 0
+            fi
+            sleep 1
+          done
+          cat server.log || true
+          echo "Server failed to start"
+          exit 1
+
+      - name: Run Backend Security Assessment & Generate Excel Report
+        env:
+          BASE_URL: http://localhost:3000
+        run: node security-tests/security-audit.js
+
+      - name: Upload Security Assessment Excel Report Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-security-excel-report
+          path: security-tests/reports/security-assessment-report.xlsx
+          if-no-files-found: error
+          retention-days: 30
+
+  # ---------------------------------------------------------------------------
+  # 4. Baseline Load Test (100 Virtual Users for 1 Minute -> Excel Report)
+  # ---------------------------------------------------------------------------
+  baseline-load-test:
+    name: Baseline Load Test (100 VUs / 60s)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install application dependencies
+        run: npm install
+
+      - name: Install Load Test dependencies
+        working-directory: load-tests
+        run: npm install
+
+      - name: Build application
+        run: npm run build
+
+      - name: Start server in background and wait for health check
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          nohup env NODE_ENV=production npm start > server.log 2>&1 < /dev/null &
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:3000/api/health > /dev/null; then
+              echo "Server is healthy!"
+              exit 0
+            fi
+            sleep 1
+          done
+          cat server.log || true
+          echo "Server failed to start"
+          exit 1
+
+      - name: Run Baseline Load Test (100 VUs for 1 Minute) & Generate Excel Report
+        env:
+          TARGET_URL: http://localhost:3000
+          LOAD_VUS: ${{ github.event.inputs.load_vus || '100' }}
+          LOAD_DURATION_SEC: ${{ github.event.inputs.load_duration_sec || '60' }}
+        run: node load-tests/baseline-load-test.js
+
+      - name: Upload Baseline Load Test Excel Report Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: baseline-load-test-excel-report
+          path: load-tests/reports/baseline-load-test-report.xlsx
+          if-no-files-found: error
+          retention-days: 30
+
+  # ---------------------------------------------------------------------------
+  # 5. Consolidate All 4 Excel Reports into One Downloadable Artifact Bundle
+  # ---------------------------------------------------------------------------
+  all-excel-reports-bundle:
+    name: Bundle All 4 Excel Reports
+    runs-on: ubuntu-latest
+    needs:
+      - selenium-web-e2e
+      - appium-mobile-e2e
+      - backend-security-assessment
+      - baseline-load-test
+    if: always()
+    steps:
+      - name: Download all individual Excel report artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: all-excel-reports
+          merge-multiple: true
+
+      - name: List collected Excel reports & write Job Summary
+        run: |
+          ls -lh all-excel-reports
+          {
+            echo "## Downloadable Excel Test Reports"
+            echo ""
+            echo "| Test Suite | Excel Report File | Artifact Name |"
+            echo "|---|---|---|"
+            echo "| Selenium Web E2E (320 Cases) | \`selenium-e2e-report.xlsx\` | \`selenium-e2e-excel-report\` |"
+            echo "| Appium Mobile E2E (320 Cases) | \`appium-e2e-report.xlsx\` | \`appium-e2e-excel-report\` |"
+            echo "| Backend Security Assessment | \`security-assessment-report.xlsx\` | \`backend-security-excel-report\` |"
+            echo "| Baseline Load Test (100 VUs / 60s) | \`baseline-load-test-report.xlsx\` | \`baseline-load-test-excel-report\` |"
+            echo "| **All 4 Reports Combined** | **All 4 \`.xlsx\` files** | **\`all-test-excel-reports\`** |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Consolidated Excel Reports Bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: all-test-excel-reports
+          path: all-excel-reports/*.xlsx
+          if-no-files-found: warn
+          retention-days: 30

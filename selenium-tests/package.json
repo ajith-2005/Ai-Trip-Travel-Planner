@@ -1,0 +1,14 @@
+{
+  "name": "ai-smart-travel-planner-selenium-tests",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Selenium WebDriver E2E test suite and Excel report generator (320+ test cases) for AI Smart Travel Planner web frontend",
+  "scripts": {
+    "test": "node tests/login-tests.js"
+  },
+  "dependencies": {
+    "exceljs": "^4.4.0",
+    "selenium-webdriver": "^4.27.0"
+  }
+}
