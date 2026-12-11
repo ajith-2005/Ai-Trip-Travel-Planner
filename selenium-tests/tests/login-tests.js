@@ -105,37 +105,32 @@ async function clickTab(driver, By, partialText) {
 }
 
 async function closeAnyOpenModal(driver, By) {
-  const clicked = await driver.executeScript(`
-    const xBtn = document.querySelector('div.fixed button:has(svg.lucide-x)');
-    if (xBtn) { xBtn.click(); return true; }
-    const titled = document.querySelector('div.fixed button[title*="Close" i], div.fixed button[aria-label*="Close" i]');
-    if (titled) { titled.click(); return true; }
-    const buttons = Array.from(document.querySelectorAll('div.fixed button'));
-    for (const btn of buttons) {
-      const svg = btn.querySelector('svg');
-      if (svg && (svg.getAttribute('class') || '').includes('lucide-x')) {
-        btn.click();
-        return true;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const clicked = await driver.executeScript(`
+      const titled = document.querySelector('div.fixed button[title*="Close" i], div.fixed button[aria-label*="Close" i]');
+      if (titled) { titled.click(); return true; }
+      const xBtn = document.querySelector('div.fixed button:has(svg.lucide-x)');
+      if (xBtn) { xBtn.click(); return true; }
+      const buttons = Array.from(document.querySelectorAll('div.fixed button'));
+      for (const btn of buttons) {
+        const svg = btn.querySelector('svg');
+        if (svg && (svg.getAttribute('class') || '').includes('lucide-x')) {
+          btn.click();
+          return true;
+        }
       }
-    }
-    return false;
-  `);
-  if (clicked) {
-    await driver.sleep(180);
-    return;
+      return false;
+    `);
+    if (!clicked) break;
+    await driver.sleep(200);
   }
   const closeBtns = await driver.findElements(
-    By.xpath('//div[contains(@class,"fixed")]//button[.//*[local-name()="svg"]]')
+    By.xpath('//div[contains(@class,"fixed")]//button[@title="Close" or @aria-label="Close"]')
   );
   for (const btn of closeBtns) {
     try {
-      const cls = (await btn.getAttribute('class')) || '';
-      const title = (await btn.getAttribute('title')) || '';
-      if (cls.includes('right-5') || cls.includes('rounded-full') || title.toLowerCase().includes('close')) {
-        await safeClick(driver, btn);
-        await driver.sleep(150);
-        break;
-      }
+      await safeClick(driver, btn);
+      await driver.sleep(150);
     } catch {
       // ignore stale button
     }
@@ -638,7 +633,7 @@ function createSeleniumTestDefinitions(By, Key) {
         const chipBtn = await findByXPath(
           driver,
           By,
-          `//form//div[.//span[contains(.,"Quick Select")]]//button[@type="button" and normalize-space()="${chip}"]`
+          `//form//span[contains(.,"Quick Select")]/following-sibling::button[@type="button" and normalize-space()="${chip}"]`
         );
         await safeClick(driver, chipBtn);
         const input = await findByCss(driver, By, 'input[placeholder*="Hyderabad, Delhi NCR"]');
@@ -671,7 +666,7 @@ function createSeleniumTestDefinitions(By, Key) {
         const chipBtn = await findByXPath(
           driver,
           By,
-          `//form//div[.//span[contains(.,"Top Indian Cities")]]//button[@type="button" and normalize-space()="${chipLabel}"]`
+          `//form//span[contains(.,"Top Indian Cities")]/following-sibling::button[@type="button" and normalize-space()="${chipLabel}"]`
         );
         await safeClick(driver, chipBtn);
         const destInput = await findByCss(driver, By, 'input[placeholder*="Hyderabad, Jaipur, Munnar"]');
@@ -1569,11 +1564,12 @@ function createSeleniumTestDefinitions(By, Key) {
       expected: `"${itemText}" toggles packed state cleanly`,
       priority: 'Medium',
       run: async (driver) => {
-        const itemEl = await findByXPath(driver, By, `//main//span[normalize-space()="${itemText}"]`);
-        await safeClick(driver, itemEl);
-        await driver.sleep(80);
-        const text = await (await findByCss(driver, By, 'main')).getText();
-        assert.ok(!text.includes('0 of '), 'Packed count did not increment after toggling item');
+        const itemBtn = await findByXPath(driver, By, `//main//button[.//span[normalize-space()="${itemText}"]]`);
+        await safeClick(driver, itemBtn);
+        await driver.sleep(100);
+        const itemSpan = await findByXPath(driver, By, `//main//span[normalize-space()="${itemText}"]`);
+        const spanClass = (await itemSpan.getAttribute('class')) || '';
+        assert.ok(spanClass.includes('line-through'), `Item "${itemText}" did not mark packed after click`);
         return `Toggled "${itemText}" packed state`;
       },
     });
@@ -1590,9 +1586,9 @@ function createSeleniumTestDefinitions(By, Key) {
         const delBtn = await findByXPath(
           driver,
           By,
-          `//main//div[.//span[normalize-space()="${itemText}"]]//button[@title="Delete item"]`
+          `//main//span[normalize-space()="${itemText}"]/parent::button/following-sibling::button[@title="Delete item"]`
         );
-        await driver.executeScript('arguments[0].click();', delBtn);
+        await safeClick(driver, delBtn);
         await driver.sleep(100);
         const remaining = await driver.findElements(By.xpath(`//main//span[normalize-space()="${itemText}"]`));
         assert.strictEqual(remaining.length, 0, `Item "${itemText}" was not removed`);
@@ -1614,11 +1610,11 @@ function createSeleniumTestDefinitions(By, Key) {
     priority: 'Critical',
     run: async (driver) => {
       await clickTab(driver, By, 'Budget & Expense Log');
-      const text = await (await findByCss(driver, By, 'main')).getText();
-      assert.ok(text.includes('Planned Total'), 'Planned Total KPI missing');
-      assert.ok(text.includes('Cost Per Day'), 'Cost Per Day KPI missing');
-      assert.ok(text.includes('Actual Logged Spend'), 'Actual Logged Spend KPI missing');
-      assert.ok(text.includes('Remaining Balance') || text.includes('Budget Exceeded'), 'Remaining Balance KPI missing');
+      const text = (await (await findByCss(driver, By, 'main')).getText()).toLowerCase();
+      assert.ok(text.includes('planned total'), 'Planned Total KPI missing');
+      assert.ok(text.includes('cost per day'), 'Cost Per Day KPI missing');
+      assert.ok(text.includes('actual logged spend'), 'Actual Logged Spend KPI missing');
+      assert.ok(text.includes('remaining balance') || text.includes('budget exceeded'), 'Remaining Balance KPI missing');
       return 'All 4 Budget KPI cards rendered with INR amounts';
     },
   });
@@ -1795,8 +1791,8 @@ function createSeleniumTestDefinitions(By, Key) {
     priority: 'High',
     run: async (driver) => {
       await clickTab(driver, By, 'Local Guide');
-      const text = await (await findByCss(driver, By, 'main')).getText();
-      assert.ok(text.includes('Local Cultural & Safety Guide'), 'Local Guide banner missing');
+      const text = (await (await findByCss(driver, By, 'main')).getText()).toLowerCase();
+      assert.ok(text.includes('local cultural & safety guide'), 'Local Guide banner missing');
       return 'Opened Local Guide & Etiquette view';
     },
   });
@@ -1941,8 +1937,9 @@ function createSeleniumTestDefinitions(By, Key) {
       const btn = await findByXPath(driver, By, '//header//button[@title="Export, Print or Share Itinerary"]');
       await safeClick(driver, btn);
       await driver.sleep(200);
-      const modalText = await (await findByCss(driver, By, 'div.fixed')).getText();
-      assert.ok(modalText.includes('JSON') || modalText.includes('Export') || modalText.includes('Print'), 'Export modal options missing');
+      const modal = await findByXPath(driver, By, '//div[contains(@class,"fixed") and .//h3[contains(.,"Export")]]');
+      const modalText = (await modal.getText()).toLowerCase();
+      assert.ok(modalText.includes('json') || modalText.includes('export') || modalText.includes('print'), 'Export modal options missing');
       return 'Opened Export & Share modal';
     },
   });
@@ -1971,8 +1968,9 @@ function createSeleniumTestDefinitions(By, Key) {
     expected: 'JSON export available and modal closes cleanly',
     priority: 'Medium',
     run: async (driver) => {
-      const text = await (await findByCss(driver, By, 'div.fixed')).getText();
-      assert.ok(text.toLowerCase().includes('json'), 'Download JSON option missing');
+      const modal = await findByXPath(driver, By, '//div[contains(@class,"fixed") and .//h3[contains(.,"Export")]]');
+      const text = (await modal.getText()).toLowerCase();
+      assert.ok(text.includes('json'), 'Download JSON option missing');
       await closeAnyOpenModal(driver, By);
       await driver.sleep(150);
       return 'Verified Export JSON option and closed modal cleanly';
@@ -2042,6 +2040,7 @@ function createSeleniumTestDefinitions(By, Key) {
       priority: 'Critical',
       run: async (driver) => {
         if (method === 'XSS') {
+          await closeAnyOpenModal(driver, By);
           await clickTab(driver, By, 'Packing Checklist');
           const input = await findByCss(driver, By, 'input[placeholder*="Add a custom packing item"]');
           await setInputValue(driver, input, body);

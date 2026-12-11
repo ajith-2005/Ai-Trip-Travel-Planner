@@ -121,21 +121,25 @@ async function openTab(browser, label) {
 }
 
 async function closeAnyModal(browser) {
-  await browser.execute(() => {
-    const xBtn = document.querySelector('div.fixed button:has(svg.lucide-x)');
-    if (xBtn) { xBtn.click(); return; }
-    const titled = document.querySelector('div.fixed button[title*="Close" i], div.fixed button[aria-label*="Close" i]');
-    if (titled) { titled.click(); return; }
-    const buttons = Array.from(document.querySelectorAll('div.fixed button'));
-    for (const btn of buttons) {
-      const svg = btn.querySelector('svg');
-      if (svg && (svg.getAttribute('class') || '').includes('lucide-x')) {
-        btn.click();
-        return;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const clicked = await browser.execute(() => {
+      const titled = document.querySelector('div.fixed button[title*="Close" i], div.fixed button[aria-label*="Close" i]');
+      if (titled) { titled.click(); return true; }
+      const xBtn = document.querySelector('div.fixed button:has(svg.lucide-x)');
+      if (xBtn) { xBtn.click(); return true; }
+      const buttons = Array.from(document.querySelectorAll('div.fixed button'));
+      for (const btn of buttons) {
+        const svg = btn.querySelector('svg');
+        if (svg && (svg.getAttribute('class') || '').includes('lucide-x')) {
+          btn.click();
+          return true;
+        }
       }
-    }
-  });
-  await pause(250);
+      return false;
+    });
+    if (!clicked) break;
+    await pause(220);
+  }
 }
 
 async function performTouchScroll(browser, startYRatio, endYRatio) {
@@ -573,15 +577,15 @@ function buildMobileTestSuite() {
   add('Mobile Trip Generator', 'Open Plan New Trip modal on mobile', 'Tap Plan Trip button', 'Trip generator form opens', async (b) => {
     await tapEl(b, '//header//button[contains(., "Plan")]');
     await pause(300);
-    const txt = await bodyText(b);
-    assert(txt.includes('Destination') || txt.includes('Where'), 'Trip generator form did not open');
+    const txt = (await bodyText(b)).toLowerCase();
+    assert(txt.includes('destination') || txt.includes('plan your dream trip'), 'Trip generator form did not open');
     return 'Trip Generator modal opened on mobile';
   });
 
   const ORIGIN_CHIPS = ['Hyderabad', 'Delhi', 'Mumbai', 'Bengaluru', 'Chennai', 'Kolkata', 'Pune', 'Ahmedabad'];
   for (const orig of ORIGIN_CHIPS) {
     add('Mobile Trip Generator', `Select origin city chip "${orig}"`, `Tap "${orig}" origin quick chip`, `Origin field updates to "${orig}"`, async (b) => {
-      await tapEl(b, `//div[contains(@class,"fixed")]//div[.//span[contains(.,"Quick Select")]]//button[@type="button" and normalize-space()="${orig}"]`);
+      await tapEl(b, `//form//span[contains(.,"Quick Select")]/following-sibling::button[@type="button" and normalize-space()="${orig}"]`);
       await pause(120);
       const val = await (await waitEl(b, 'div.fixed input[placeholder*="Hyderabad, Delhi NCR"]')).getValue();
       assert(val.includes(orig), `Expected origin "${orig}", got "${val}"`);
@@ -599,7 +603,7 @@ function buildMobileTestSuite() {
   ];
   for (const [dest, match] of DEST_CHIPS) {
     add('Mobile Trip Generator', `Select destination quick chip "${dest}"`, `Tap "${dest}" quick chip`, `Destination input reflects "${dest}"`, async (b) => {
-      await tapEl(b, `//div[contains(@class,"fixed")]//div[.//span[contains(.,"Top Indian Cities")]]//button[@type="button" and normalize-space()="${dest}"]`);
+      await tapEl(b, `//form//span[contains(.,"Top Indian Cities")]/following-sibling::button[@type="button" and normalize-space()="${dest}"]`);
       await pause(120);
       const val = await (await waitEl(b, 'div.fixed input[placeholder*="Hyderabad, Jaipur, Munnar"]')).getValue();
       assert(val.toLowerCase().includes(match.toLowerCase()), `Destination mismatch: "${val}"`);
@@ -1099,7 +1103,7 @@ function buildMobileTestSuite() {
     });
 
     add('Mobile Packing Checklist', `Delete custom packing item "${item.name}"`, `Tap delete button on "${item.name}" row`, `"${item.name}" removed from list`, async (b) => {
-      const delBtn = await waitEl(b, `//main//div[.//span[normalize-space()="${item.name}"]]//button[@title="Delete item"]`);
+      const delBtn = await waitEl(b, `//main//span[normalize-space()="${item.name}"]/parent::button/following-sibling::button[@title="Delete item"]`);
       await b.execute((node) => node.click(), delBtn);
       await pause(200);
       const txt = await bodyText(b);

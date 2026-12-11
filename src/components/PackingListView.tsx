@@ -206,8 +206,9 @@ export const PackingListView: React.FC<PackingListViewProps> = ({ trip, onUpdate
                         <button
                           type="button"
                           onClick={() => handleDeleteItem(catIndex, item.id)}
-                          className="text-slate-300 hover:text-rose-500 p-1 transition opacity-0 group-hover:opacity-100 hover:opacity-100"
+                          className="text-slate-400 hover:text-rose-500 p-1 transition cursor-pointer"
                           title="Delete item"
+                          aria-label={`Delete ${item.text}`}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>

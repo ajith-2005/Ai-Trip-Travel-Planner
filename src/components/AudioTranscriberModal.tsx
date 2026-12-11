@@ -152,6 +152,8 @@ export const AudioTranscriberModal: React.FC<AudioTranscriberModalProps> = ({
             type="button"
             onClick={onClose}
             className="p-2 text-slate-400 hover:text-white rounded-xl hover:bg-white/10 transition cursor-pointer"
+            title="Close"
+            aria-label="Close"
           >
             <X className="w-5 h-5" />
           </button>

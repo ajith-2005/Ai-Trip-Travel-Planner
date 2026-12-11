@@ -173,6 +173,8 @@ pause
             type="button"
             onClick={onClose}
             className="text-slate-400 hover:text-slate-600 cursor-pointer"
+            title="Close"
+            aria-label="Close"
           >
             <X className="w-5 h-5" />
           </button>

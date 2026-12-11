@@ -121,7 +121,7 @@ export default function App() {
   const packedPackingItems = currentTrip?.packingCategories.reduce((acc, cat) => acc + cat.items.filter(i => i.packed).length, 0) || 0;
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col font-sans selection:bg-sky-500 selection:text-white">
+    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col font-sans selection:bg-sky-500 selection:text-white overflow-x-clip">
       {/* Top Header */}
       <Header
         currentTrip={currentTrip}
