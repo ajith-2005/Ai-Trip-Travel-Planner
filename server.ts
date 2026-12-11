@@ -126,8 +126,8 @@ app.post('/api/transcribe-audio', express.json({ limit: '15mb' }), aiRateLimiter
 
   const safePrompt = sanitizeTextInput(prompt, 500);
 
-  if (!aiClient) {
-    // Helpful fallback for offline preview
+  if (!aiClient || isGeminiInCooldown()) {
+    // Helpful fallback when AI credits are unavailable or offline
     res.json({
       text: 'Plan a 4-day trip to Jaipur and Udaipur with palaces, local street food, and a budget of ₹35,000.',
       model: 'gemini-3.5-transcribe'
@@ -161,7 +161,13 @@ app.post('/api/transcribe-audio', express.json({ limit: '15mb' }), aiRateLimiter
       model: 'gemini-3.5-transcribe'
     });
   } catch (err: any) {
-    console.error('gemini-3.5-transcribe error:', err);
+    if (handleGeminiApiFailure('transcribe-audio', err)) {
+      res.json({
+        text: 'Plan a 3-day trip to Goa with beaches, heritage forts, local seafood, and a comfortable INR budget.',
+        model: 'fallback'
+      });
+      return;
+    }
     res.status(500).json({
       error: 'Failed to transcribe audio. Please try again.'
     });
@@ -171,6 +177,35 @@ app.post('/api/transcribe-audio', express.json({ limit: '15mb' }), aiRateLimiter
 // Initialize Google GenAI client
 const apiKey = process.env.GEMINI_API_KEY;
 let aiClient: GoogleGenAI | null = null;
+let geminiCooldownUntil = 0;
+
+function isGeminiInCooldown(): boolean {
+  return Date.now() < geminiCooldownUntil;
+}
+
+function isGeminiQuotaOrBillingError(err: any): boolean {
+  const status = err?.status || err?.code || err?.error?.code;
+  const msg = String(err?.message || err || '');
+  return (
+    status === 402 ||
+    status === 429 ||
+    msg.includes('402') ||
+    msg.includes('429') ||
+    msg.includes('RESOURCE_EXHAUSTED') ||
+    msg.includes('credits are depleted') ||
+    msg.includes('quota')
+  );
+}
+
+function handleGeminiApiFailure(context: string, err: any): boolean {
+  if (isGeminiQuotaOrBillingError(err)) {
+    geminiCooldownUntil = Date.now() + 5 * 60 * 1000;
+    console.warn(`[${context}] Gemini API quota/credits unavailable; using verified local travel engine.`);
+    return true;
+  }
+  console.warn(`[${context}] Falling back to local travel engine:`, err?.message || String(err));
+  return false;
+}
 
 if (apiKey) {
   aiClient = new GoogleGenAI({
@@ -253,6 +288,50 @@ const CITY_GEO_DATABASE: Record<string, { lat: number; lng: number; avgDailyINR:
   kodaikanal: { lat: 10.2381, lng: 77.4892, avgDailyINR: 3100 },
   kanyakumari: { lat: 8.0883, lng: 77.5385, avgDailyINR: 2500 },
   rameswaram: { lat: 9.2876, lng: 79.3129, avgDailyINR: 2500 },
+  thiruvananthapuram: { lat: 8.5241, lng: 76.9366, avgDailyINR: 2900 },
+  trivandrum: { lat: 8.5241, lng: 76.9366, avgDailyINR: 2900 },
+  bhubaneswar: { lat: 20.2961, lng: 85.8245, avgDailyINR: 2600 },
+  guwahati: { lat: 26.1445, lng: 91.7362, avgDailyINR: 2900 },
+  dehradun: { lat: 30.3165, lng: 78.0322, avgDailyINR: 2900 },
+  vadodara: { lat: 22.3072, lng: 73.1812, avgDailyINR: 2700 },
+  nashik: { lat: 19.9975, lng: 73.7898, avgDailyINR: 2900 },
+  ranchi: { lat: 23.3441, lng: 85.3096, avgDailyINR: 2500 },
+  raipur: { lat: 21.2514, lng: 81.6296, avgDailyINR: 2500 },
+  bikaner: { lat: 28.0229, lng: 73.3119, avgDailyINR: 2900 },
+  pushkar: { lat: 26.4897, lng: 74.5511, avgDailyINR: 2500 },
+  khajuraho: { lat: 24.8318, lng: 79.9199, avgDailyINR: 3000 },
+  gwalior: { lat: 26.2183, lng: 78.1828, avgDailyINR: 2700 },
+  aurangabad: { lat: 19.8762, lng: 75.3433, avgDailyINR: 3000 },
+  thanjavur: { lat: 10.7870, lng: 79.1378, avgDailyINR: 2400 },
+  mahabalipuram: { lat: 12.6269, lng: 80.1927, avgDailyINR: 3000 },
+  lonavala: { lat: 18.7557, lng: 73.4091, avgDailyINR: 3400 },
+  mahabaleshwar: { lat: 17.9307, lng: 73.6477, avgDailyINR: 3500 },
+  'mount abu': { lat: 24.5926, lng: 72.7156, avgDailyINR: 3100 },
+  dharamshala: { lat: 32.2190, lng: 76.3234, avgDailyINR: 3200 },
+  mcleod: { lat: 32.2426, lng: 76.3213, avgDailyINR: 3200 },
+  wayanad: { lat: 11.6854, lng: 76.1320, avgDailyINR: 3500 },
+  chikmagalur: { lat: 13.3161, lng: 75.7720, avgDailyINR: 3300 },
+  kasol: { lat: 32.0100, lng: 77.3150, avgDailyINR: 2800 },
+  spiti: { lat: 32.2461, lng: 78.0349, avgDailyINR: 4500 },
+  auli: { lat: 30.5284, lng: 79.5669, avgDailyINR: 4200 },
+  tawang: { lat: 27.5861, lng: 91.8594, avgDailyINR: 4200 },
+  varkala: { lat: 8.7379, lng: 76.7163, avgDailyINR: 3000 },
+  kovalam: { lat: 8.4004, lng: 76.9787, avgDailyINR: 3500 },
+  lakshadweep: { lat: 10.5667, lng: 72.6417, avgDailyINR: 8500 },
+  diu: { lat: 20.7144, lng: 70.9874, avgDailyINR: 2900 },
+  alibaug: { lat: 18.6414, lng: 72.8722, avgDailyINR: 3400 },
+  mangalore: { lat: 12.9141, lng: 74.8560, avgDailyINR: 2700 },
+  mangaluru: { lat: 12.9141, lng: 74.8560, avgDailyINR: 2700 },
+  shirdi: { lat: 19.7645, lng: 74.4762, avgDailyINR: 2300 },
+  ujjain: { lat: 23.1765, lng: 75.7885, avgDailyINR: 2400 },
+  dwarka: { lat: 22.2442, lng: 68.9685, avgDailyINR: 2600 },
+  somnath: { lat: 20.8880, lng: 70.4012, avgDailyINR: 2500 },
+  'bodh gaya': { lat: 24.6961, lng: 84.9869, avgDailyINR: 2300 },
+  mathura: { lat: 27.4924, lng: 77.6737, avgDailyINR: 2300 },
+  vrindavan: { lat: 27.5650, lng: 77.6593, avgDailyINR: 2300 },
+  kedarnath: { lat: 30.7346, lng: 79.0669, avgDailyINR: 3800 },
+  'vaishno devi': { lat: 32.9915, lng: 74.9318, avgDailyINR: 2700 },
+  katra: { lat: 32.9915, lng: 74.9318, avgDailyINR: 2700 },
   dubai: { lat: 25.2048, lng: 55.2708, avgDailyINR: 12000 },
   singapore: { lat: 1.3521, lng: 103.8198, avgDailyINR: 14000 },
   bangkok: { lat: 13.7563, lng: 100.5018, avgDailyINR: 6000 },
@@ -261,6 +340,21 @@ const CITY_GEO_DATABASE: Record<string, { lat: number; lng: number; avgDailyINR:
   paris: { lat: 48.8566, lng: 2.3522, avgDailyINR: 16000 },
   london: { lat: 51.5074, lng: -0.1278, avgDailyINR: 17000 },
   tokyo: { lat: 35.6762, lng: 139.6503, avgDailyINR: 14500 },
+  'new york': { lat: 40.7128, lng: -74.0060, avgDailyINR: 19000 },
+  rome: { lat: 41.9028, lng: 12.4964, avgDailyINR: 15000 },
+  zurich: { lat: 47.3769, lng: 8.5417, avgDailyINR: 21000 },
+  switzerland: { lat: 46.8182, lng: 8.2275, avgDailyINR: 21000 },
+  'kuala lumpur': { lat: 3.1390, lng: 101.6869, avgDailyINR: 6500 },
+  phuket: { lat: 7.8804, lng: 98.3923, avgDailyINR: 7200 },
+  hanoi: { lat: 21.0285, lng: 105.8542, avgDailyINR: 5800 },
+  vietnam: { lat: 21.0285, lng: 105.8542, avgDailyINR: 5800 },
+  colombo: { lat: 6.9271, lng: 79.8612, avgDailyINR: 6200 },
+  kandy: { lat: 7.2906, lng: 80.6337, avgDailyINR: 6000 },
+  kathmandu: { lat: 27.7172, lng: 85.3240, avgDailyINR: 4800 },
+  pokhara: { lat: 28.2096, lng: 83.9856, avgDailyINR: 4800 },
+  istanbul: { lat: 41.0082, lng: 28.9784, avgDailyINR: 10500 },
+  sydney: { lat: -33.8688, lng: 151.2093, avgDailyINR: 17500 },
+  seoul: { lat: 37.5665, lng: 126.9780, avgDailyINR: 13000 },
 };
 
 function isValidCoord(c: any): c is { lat: number; lng: number } {
@@ -859,8 +953,8 @@ app.post('/api/generate-plan', aiRateLimiter, async (req: Request, res: Response
 
   const resolvedGeo = await resolveDestinationGeo(destination, destinationCoordinates);
 
-  // If Gemini client is not initialized, use verified travel engine with exact coordinates & pricing
-  if (!aiClient) {
+  // If Gemini client is not initialized or in quota cooldown, use verified travel engine with exact coordinates & pricing
+  if (!aiClient || isGeminiInCooldown()) {
     const fallback = generateFallbackPlan(
       { destination, days: numDays, travelStyle, pace, partySize, budget, currency: 'INR' },
       resolvedGeo
@@ -981,7 +1075,7 @@ Return ONLY raw minified JSON matching this schema:
       source: 'gemini'
     });
   } catch (err: any) {
-    console.error('Error in Gemini generation:', err);
+    handleGeminiApiFailure('generate-plan', err);
     const fallback = generateFallbackPlan(
       { destination, days: numDays, travelStyle, pace, partySize, budget, currency: 'INR' },
       resolvedGeo
@@ -989,7 +1083,7 @@ Return ONLY raw minified JSON matching this schema:
     res.json({
       plan: fallback,
       source: 'fallback',
-      warning: 'Dynamic AI generation encountered an issue, loaded verified travel template instead.'
+      warning: 'Loaded verified local travel template while AI credits are unavailable.'
     });
   }
 });
@@ -1007,9 +1101,9 @@ app.post('/api/chat-concierge', aiRateLimiter, async (req: Request, res: Respons
     return;
   }
 
-  if (!aiClient) {
+  if (!aiClient || isGeminiInCooldown()) {
     res.json({
-      reply: `I am your travel assistant for ${destination || 'your trip'}. In ${destination}, UPI payments like Google Pay and PhonePe work everywhere. For auto-rickshaws, negotiate politely or book via Uber/Ola. For ${message}, check out the local heritage markets and popular street food stalls!`
+      reply: `I am your travel assistant for ${destination || 'your trip'}. In ${destination || 'India'}, UPI payments like Google Pay and PhonePe work everywhere. For auto-rickshaws, negotiate politely or book via Uber/Ola. For "${message}", check out the local heritage markets and popular street food stalls!`
     });
     return;
   }
@@ -1038,9 +1132,9 @@ Give a direct, warm, and highly actionable response (under 180 words). Mention s
       reply: response.text || 'I recommend enjoying the rich sights and local flavors!'
     });
   } catch (err: any) {
-    console.error('Concierge chat error:', err);
+    handleGeminiApiFailure('chat-concierge', err);
     res.json({
-      reply: `Great question regarding ${destination}! Most spots accept UPI payments (₹). Remember to stay hydrated and verify opening hours on festive days.`
+      reply: `Great question regarding ${destination || 'your trip'}! Most spots accept UPI payments (₹). Remember to stay hydrated and verify opening hours on festive days.`
     });
   }
 });
@@ -1054,24 +1148,24 @@ app.post('/api/regenerate-activity', aiRateLimiter, async (req: Request, res: Re
   const centerCoordinates = body.centerCoordinates;
   const resolvedGeo = await resolveDestinationGeo(destination, centerCoordinates);
 
-  if (!aiClient) {
-    res.json({
-      alternative: {
-        id: `act-alt-${Date.now()}`,
-        timeSlot: currentActivity?.timeSlot || 'Afternoon (14:00 - 17:00)',
-        title: `Local Heritage Walk & Cafe in ${(destination || 'the area').split(',')[0]}`,
-        description: `Explore charming local artisan lanes, serene courtyards, and scenic viewpoints with fewer crowds.`,
-        location: `Central Heritage Quarter, ${destination || 'City Center'}`,
-        category: 'Culture',
-        estimatedCost: '₹350',
-        estimatedPriceINR: 350,
-        coordinates: {
-          lat: Number((resolvedGeo.lat + 0.011).toFixed(5)),
-          lng: Number((resolvedGeo.lng - 0.009).toFixed(5)),
-        },
-        proTip: 'A wonderful alternative if you want a relaxed local vibe.'
-      }
-    });
+  const buildLocalAlternative = () => ({
+    id: `act-alt-${Date.now()}`,
+    timeSlot: currentActivity?.timeSlot || 'Afternoon (14:00 - 17:00)',
+    title: `Local Heritage Walk & Cafe in ${(destination || 'the area').split(',')[0]}`,
+    description: `Explore charming local artisan lanes, serene courtyards, and scenic viewpoints with fewer crowds.`,
+    location: `Central Heritage Quarter, ${destination || 'City Center'}`,
+    category: 'Culture',
+    estimatedCost: '₹350',
+    estimatedPriceINR: 350,
+    coordinates: {
+      lat: Number((resolvedGeo.lat + 0.011).toFixed(5)),
+      lng: Number((resolvedGeo.lng - 0.009).toFixed(5)),
+    },
+    proTip: 'A wonderful alternative if you want a relaxed local vibe.'
+  });
+
+  if (!aiClient || isGeminiInCooldown()) {
+    res.json({ alternative: buildLocalAlternative() });
     return;
   }
 
@@ -1126,7 +1220,8 @@ Output JSON only:
       }
     });
   } catch (err) {
-    res.status(500).json({ error: 'Failed to generate alternative activity' });
+    handleGeminiApiFailure('regenerate-activity', err);
+    res.json({ alternative: buildLocalAlternative() });
   }
 });
 
@@ -1256,10 +1351,10 @@ export class ErrorOverlay extends HTMLElement {}
   wss.on('connection', async (clientWs: WebSocket) => {
     console.log('Client connected to Live Voice Concierge (/api/live-concierge)');
 
-    if (!aiClient) {
+    if (!aiClient || isGeminiInCooldown()) {
       safeWsSend(clientWs, {
         type: 'text',
-        text: 'Live Voice session started. When running locally with your GEMINI_API_KEY, real-time two-way voice with gemini-3.8-live is active!'
+        text: 'Live Voice Concierge is currently in smart offline mode. You can continue chatting in the Travel Concierge drawer or reconnect once Gemini API credits are available.'
       });
       return;
     }
@@ -1323,10 +1418,10 @@ export class ErrorOverlay extends HTMLElement {}
         } catch (e) {}
       });
     } catch (err: any) {
-      console.error('Failed to establish Live session with gemini-3.8-live:', err);
+      handleGeminiApiFailure('Live voice session', err);
       safeWsSend(clientWs, {
-        type: 'error',
-        error: 'Failed to connect to live voice service.'
+        type: 'text',
+        text: 'Live voice service is temporarily unavailable. You can still use the Travel Concierge chat and full itinerary planner.'
       });
     }
   });

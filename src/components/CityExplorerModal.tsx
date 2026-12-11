@@ -166,8 +166,30 @@ export const CityExplorerModal: React.FC<CityExplorerModalProps> = ({
           </div>
 
           {filteredCities.length === 0 && (
-            <div className="text-center py-12 text-slate-500 text-xs sm:text-sm">
-              No destination found matching &quot;{searchTerm}&quot;. You can still type this destination directly into the trip planner!
+            <div className="text-center py-10 space-y-3 text-slate-500 text-xs sm:text-sm">
+              <p>
+                No destination found matching &quot;{searchTerm}&quot; in the curated list. You can still plan a complete itinerary for this city directly!
+              </p>
+              {searchTerm.trim().length >= 2 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onSelectCity({
+                      name: searchTerm.trim(),
+                      stateOrCountry: 'Custom Destination',
+                      category: 'Heritage',
+                      coordinates: { lat: 0, lng: 0 },
+                      popularFor: 'Custom AI-planned sights, local food & interactive map',
+                      suggestedDays: 3,
+                      avgDailyBudgetINR: 3500
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold shadow-sm transition cursor-pointer"
+                >
+                  <span>Plan Trip to &quot;{searchTerm.trim()}&quot;</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
           )}
         </div>

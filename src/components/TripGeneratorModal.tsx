@@ -158,12 +158,22 @@ export const TripGeneratorModal: React.FC<TripGeneratorModalProps> = ({
     'Calculating accurate prices in Indian Rupees (₹) and personalized packing checklist...'
   ];
 
-  // Filter city suggestions based on text
-  const citySuggestions = destination.trim()
+  // Filter city suggestions based on text, prioritizing direct city name prefix matches
+  const trimmedQuery = destination.trim().toLowerCase();
+  const citySuggestions = trimmedQuery
     ? CITIES_DATABASE.filter(c =>
-        c.name.toLowerCase().includes(destination.toLowerCase()) ||
-        c.stateOrCountry.toLowerCase().includes(destination.toLowerCase())
-      ).slice(0, 5)
+        c.name.toLowerCase().includes(trimmedQuery) ||
+        c.stateOrCountry.toLowerCase().includes(trimmedQuery)
+      )
+        .sort((a, b) => {
+          const aStarts = a.name.toLowerCase().startsWith(trimmedQuery) ? 0 : 1;
+          const bStarts = b.name.toLowerCase().startsWith(trimmedQuery) ? 0 : 1;
+          if (aStarts !== bStarts) return aStarts - bStarts;
+          const aNameHit = a.name.toLowerCase().includes(trimmedQuery) ? 0 : 1;
+          const bNameHit = b.name.toLowerCase().includes(trimmedQuery) ? 0 : 1;
+          return aNameHit - bNameHit;
+        })
+        .slice(0, 8)
     : [];
 
   const handleSelectSuggestedCity = (city: CityPreset) => {
