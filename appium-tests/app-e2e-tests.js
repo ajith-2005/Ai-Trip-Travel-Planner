@@ -1480,14 +1480,40 @@ function isFatalSessionError(errMsg) {
   );
 }
 
+function getInstalledWdioVersion() {
+  try {
+    const pkgPath = path.resolve(__dirname, 'node_modules', 'webdriverio', 'package.json');
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+    return pkg.version || 'unknown';
+  } catch {
+    return 'unknown';
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Pre-Suite Classic WebDriver Smoke Verification (6 Mandatory Checks)
-// Verifies navigation, JS execution, element selection, clicking, scrolling,
-// and text input before executing all 319 genuine mobile test cases.
+// Verifies negotiated Classic capabilities, navigation, JS execution,
+// element selection, clicking, scrolling, and text input before 319 tests.
 // ---------------------------------------------------------------------------
 async function runSmokeTests(browser) {
   const checks = [];
   console.log('[Appium Smoke] Running 6-point WebDriver Classic session verification...');
+
+  // 0. Verify Negotiated Session Capabilities Confirm WebDriver Classic (NOT BiDi)
+  const negotiatedCaps = browser.capabilities || {};
+  const isBidi = Boolean(browser.isBidi);
+  const negotiatedWsUrl = negotiatedCaps.webSocketUrl || null;
+  console.log(
+    `[Appium Smoke] Negotiated capabilities: browser=${negotiatedCaps.browserName || 'Chrome'} ` +
+      `${negotiatedCaps.browserVersion || negotiatedCaps.version || ''} | ` +
+      `platform=${negotiatedCaps.platformName || 'Android'} ${negotiatedCaps.platformVersion || ''} | ` +
+      `isBidi=${isBidi} | webSocketUrl=${negotiatedWsUrl || 'none'}`
+  );
+  assert(
+    !isBidi && !negotiatedWsUrl,
+    `Session unexpectedly negotiated WebDriver BiDi (isBidi=${isBidi}, webSocketUrl=${negotiatedWsUrl}); refusing to execute BiDi commands`
+  );
+  checks.push('Classic Protocol Confirmed');
 
   // 1. Page Navigation
   await browser.url(BASE_URL);
@@ -1497,7 +1523,7 @@ async function runSmokeTests(browser) {
   );
   checks.push('Navigation OK');
 
-  // 2. JavaScript Execution & Classic Protocol Confirmation
+  // 2. JavaScript Execution
   const envInfo = await browser.execute(() => ({
     title: document.title,
     w: window.innerWidth,
@@ -1505,8 +1531,7 @@ async function runSmokeTests(browser) {
     ua: navigator.userAgent,
   }));
   assert(envInfo && envInfo.w >= 300, `Smoke 2 (JS Execution): invalid viewport ${JSON.stringify(envInfo)}`);
-  const isBidi = Boolean(browser.isBidi);
-  console.log(`[Appium Smoke] Protocol: ${isBidi ? 'BiDi (unexpected)' : 'WebDriver Classic'} | Viewport: ${envInfo.w}x${envInfo.h}`);
+  console.log(`[Appium Smoke] Protocol: WebDriver Classic | Viewport: ${envInfo.w}x${envInfo.h}`);
   checks.push('JS Execution OK');
 
   // 3. Element Selection
@@ -1563,11 +1588,31 @@ function buildBlockedResults(testCases, reason, actualNote) {
   }));
 }
 
+function buildCheckpointSnapshot(testCases, completedResults, reason) {
+  const byId = new Map(completedResults.map((r) => [r.id, r]));
+  return testCases.map((tc) => {
+    if (byId.has(tc.id)) return byId.get(tc.id);
+    return {
+      id: tc.id,
+      module: tc.module,
+      title: tc.title,
+      action: tc.action,
+      expected: tc.expected,
+      actual: 'Not executed (Partial execution checkpoint — suite terminated before reaching this test)',
+      status: 'BLOCKED',
+      durationMs: 0,
+      failureReason: reason,
+      evidence: '',
+    };
+  });
+}
+
 async function executeSuite(testCases) {
   let browser = null;
   let sessionError = null;
   let smokeSummary = 'Not executed';
   let deviceInfo = `${APPIUM_CONFIG.androidCapabilities['appium:deviceName']} (UiAutomator2 / Chrome Mobile | Classic)`;
+  const wdioVersion = getInstalledWdioVersion();
 
   const results = [];
   const suiteStart = performance.now();
@@ -1583,6 +1628,7 @@ async function executeSuite(testCases) {
         'Not executed (Infrastructure failure before Appium session could start)'
       ),
       deviceInfo,
+      wdioVersion,
       smokeSummary: `Blocked before smoke checks: ${preBlockedReason}`,
       totalDurationMs: Number((performance.now() - suiteStart).toFixed(2)),
       sessionEstablished: false,
@@ -1611,6 +1657,7 @@ async function executeSuite(testCases) {
         'Not executed (WebdriverIO dependency unavailable)'
       ),
       deviceInfo,
+      wdioVersion,
       smokeSummary: `Blocked before smoke checks: ${sessionError}`,
       totalDurationMs: Number((performance.now() - suiteStart).toFixed(2)),
       sessionEstablished: false,
@@ -1620,7 +1667,7 @@ async function executeSuite(testCases) {
 
   for (let attempt = 1; attempt <= 2; attempt += 1) {
     try {
-      console.log(`[Appium] Establishing UiAutomator2 + Chrome Mobile WebDriver Classic session (attempt ${attempt}/2)...`);
+      console.log(`[Appium] Establishing UiAutomator2 + Chrome Mobile WebDriver Classic session (WebdriverIO ${wdioVersion}, attempt ${attempt}/2)...`);
       browser = await remoteFn({
         protocol: 'http',
         hostname: APPIUM_CONFIG.hostname,
@@ -1636,7 +1683,10 @@ async function executeSuite(testCases) {
       const chromeVer = caps.browserVersion || caps.version || 'Chrome Mobile';
       deviceInfo = `${caps.deviceModel || caps.deviceName || 'Android Emulator'} | Android ${caps.platformVersion || 'API 33'} | Chrome ${chromeVer} (UiAutomator2 / Classic)`;
       sessionError = null;
-      console.log(`[Appium] Connected to live mobile device: ${deviceInfo} (isBidi=${Boolean(browser.isBidi)})`);
+      console.log(
+        `[Appium] Connected to live mobile device: ${deviceInfo} ` +
+          `(isBidi=${Boolean(browser.isBidi)}, webSocketUrl=${caps.webSocketUrl || 'none'})`
+      );
       break;
     } catch (err) {
       sessionError = err?.message || String(err);
@@ -1656,6 +1706,7 @@ async function executeSuite(testCases) {
         'Not executed (Appium / Android Emulator session unavailable)'
       ),
       deviceInfo,
+      wdioVersion,
       smokeSummary: `Blocked before smoke checks: ${sessionError}`,
       totalDurationMs: Number((performance.now() - suiteStart).toFixed(2)),
       sessionEstablished: false,
@@ -1679,6 +1730,7 @@ async function executeSuite(testCases) {
         'Not executed (Automation session failed pre-suite Classic WebDriver smoke verification)'
       ),
       deviceInfo,
+      wdioVersion,
       smokeSummary,
       totalDurationMs: Number((performance.now() - suiteStart).toFixed(2)),
       sessionEstablished: false,
@@ -1686,9 +1738,44 @@ async function executeSuite(testCases) {
     };
   }
 
+  // Graceful termination signal handler so partial results flush to Excel on SIGTERM/SIGINT
+  let terminatedSignal = null;
+  const onSignal = (sig) => {
+    terminatedSignal = sig;
+    console.error(`[Appium] Received ${sig} — stopping loop after current step and flushing partial Excel report...`);
+  };
+  process.on('SIGTERM', onSignal);
+  process.on('SIGINT', onSignal);
+
+  // Save initial checkpoint right after smoke test passes so report always exists on disk
+  try {
+    await generateExcelReport(
+      {
+        results: buildCheckpointSnapshot(
+          testCases,
+          results,
+          'Suite terminated mid-execution after pre-suite smoke verification'
+        ),
+        deviceInfo,
+        wdioVersion,
+        smokeSummary,
+        totalDurationMs: Number((performance.now() - suiteStart).toFixed(2)),
+        sessionEstablished: true,
+        sessionError: null,
+      },
+      { verifyReadback: false }
+    );
+  } catch (ckptErr) {
+    console.warn(`[Appium] Initial checkpoint write warning: ${ckptErr?.message || ckptErr}`);
+  }
+
   let fatalAbortReason = null;
   try {
     for (const tc of testCases) {
+      if (terminatedSignal && !fatalAbortReason) {
+        fatalAbortReason = `Execution interrupted by OS signal ${terminatedSignal}`;
+      }
+
       if (fatalAbortReason) {
         results.push({
           id: tc.id,
@@ -1696,7 +1783,7 @@ async function executeSuite(testCases) {
           title: tc.title,
           action: tc.action,
           expected: tc.expected,
-          actual: 'Not executed (Appium session became unusable mid-suite)',
+          actual: 'Not executed (Appium session became unusable or terminated mid-suite)',
           status: 'BLOCKED',
           durationMs: 0,
           failureReason: fatalAbortReason,
@@ -1767,6 +1854,33 @@ async function executeSuite(testCases) {
           evidence: evidencePath,
         });
       }
+
+      // Periodic checkpoint every 25 test cases to prevent report loss on unexpected termination
+      if (results.length % 25 === 0 && results.length < testCases.length) {
+        try {
+          await generateExcelReport(
+            {
+              results: buildCheckpointSnapshot(
+                testCases,
+                results,
+                `Partial checkpoint saved after ${results.length}/${testCases.length} tests — process terminated before completion`
+              ),
+              deviceInfo,
+              wdioVersion,
+              smokeSummary,
+              totalDurationMs: Number((performance.now() - suiteStart).toFixed(2)),
+              sessionEstablished: true,
+              sessionError: null,
+            },
+            { verifyReadback: false }
+          );
+          const pCount = results.filter((r) => r.status === 'PASS').length;
+          const fCount = results.filter((r) => r.status === 'FAIL').length;
+          console.log(`[Appium Checkpoint] Saved ${results.length}/${testCases.length} results to Excel (Pass=${pCount}, Fail=${fCount})`);
+        } catch (ckptErr) {
+          console.warn(`[Appium Checkpoint] Non-fatal save warning at ${results.length}: ${ckptErr?.message || ckptErr}`);
+        }
+      }
     }
   } catch (unexpectedErr) {
     const unexpectedMsg = unexpectedErr?.message || String(unexpectedErr);
@@ -1790,12 +1904,15 @@ async function executeSuite(testCases) {
       }
     }
   } finally {
+    process.off('SIGTERM', onSignal);
+    process.off('SIGINT', onSignal);
     await safeDeleteSession(browser, 10000);
   }
 
   return {
     results,
     deviceInfo,
+    wdioVersion,
     smokeSummary,
     totalDurationMs: Number((performance.now() - suiteStart).toFixed(2)),
     sessionEstablished: !fatalAbortReason,
@@ -1804,11 +1921,11 @@ async function executeSuite(testCases) {
 }
 
 // ---------------------------------------------------------------------------
-// Generate & Verify Formatted Excel Report (.xlsx)
+// Generate & Verify Formatted Excel Report (.xlsx) — Atomic Write
 // ---------------------------------------------------------------------------
-async function generateExcelReport(runData) {
+async function generateExcelReport(runData, { verifyReadback = true } = {}) {
   fs.mkdirSync(REPORT_DIR, { recursive: true });
-  const { results, deviceInfo, smokeSummary, totalDurationMs, sessionEstablished, sessionError } = runData;
+  const { results, deviceInfo, wdioVersion, smokeSummary, totalDurationMs, sessionEstablished, sessionError } = runData;
 
   const total = results.length;
   const passed = results.filter((r) => r.status === 'PASS').length;
@@ -1852,9 +1969,9 @@ async function generateExcelReport(runData) {
 
   const kpis = [
     ['Testing Target Type', 'Mobile PWA (Web App)', 'React + Vite Mobile PWA tested in Android Chrome (not a native Android APK)'],
-    ['Automation Stack', 'Appium 2.19.0 + UiAutomator2 4.2.9 + WebdriverIO', `Protocol: WebDriver Classic (wdio:enforceWebDriverClassic=true) | Endpoint: http://${APPIUM_CONFIG.hostname}:${APPIUM_CONFIG.port}${APPIUM_CONFIG.path}`],
+    ['Automation Stack', `Appium 2.19.0 + UiAutomator2 4.2.9 + WebdriverIO ${wdioVersion || getInstalledWdioVersion()}`, `Protocol: WebDriver Classic (wdio:enforceWebDriverClassic=true) | Endpoint: http://${APPIUM_CONFIG.hostname}:${APPIUM_CONFIG.port}${APPIUM_CONFIG.path}`],
     ['Target Mobile Device / Emulator', deviceInfo, sessionEstablished ? 'Live Appium Classic session established' : `Session blocked: ${sessionError}`],
-    ['Pre-Suite Smoke Verification', smokeSummary || 'N/A', 'Verified navigation, JS execution, element selection, clicking, scrolling & input'],
+    ['Pre-Suite Smoke Verification', smokeSummary || 'N/A', 'Verified Classic protocol, navigation, JS execution, element selection, clicking, scrolling & input'],
     ['Total Test Cases', total, 'Minimum requirement: >= 300 genuine individually executable Appium cases'],
     ['Passed', passed, 'Verified via real Appium DOM/touch/orientation assertions'],
     ['Failed', failed, failed === 0 ? 'Zero assertion failures' : 'See Detailed Test Cases sheet for actual failure reasons'],
@@ -1891,8 +2008,8 @@ async function generateExcelReport(runData) {
 
   summarySheet.columns = [
     { width: 32 },
-    { width: 28 },
-    { width: 54 },
+    { width: 32 },
+    { width: 56 },
     { width: 12 },
     { width: 12 },
     { width: 14 },
@@ -1944,23 +2061,30 @@ async function generateExcelReport(runData) {
 
   detailsSheet.autoFilter = { from: 'A1', to: `J${results.length + 1}` };
 
-  // Write and flush Excel workbook completely before verifying
-  await workbook.xlsx.writeFile(REPORT_PATH);
+  // Atomic write (temp file -> rename) so report is never half-written on abrupt kill
+  const tempPath = `${REPORT_PATH}.tmp`;
+  await workbook.xlsx.writeFile(tempPath);
+  fs.renameSync(tempPath, REPORT_PATH);
 
   if (!fs.existsSync(REPORT_PATH)) {
-    throw new Error(`Excel report missing after writeFile: ${REPORT_PATH}`);
+    throw new Error(`Excel report missing after atomic write: ${REPORT_PATH}`);
   }
   const fileStats = fs.statSync(REPORT_PATH);
   if (fileStats.size <= 0) {
     throw new Error(`Excel report is empty (0 bytes): ${REPORT_PATH}`);
   }
 
-  // Re-open with ExcelJS to prove the workbook is valid and readable
-  const verifyWb = new ExcelJS.Workbook();
-  await verifyWb.xlsx.readFile(REPORT_PATH);
-  const verifiedDetails = verifyWb.getWorksheet('Detailed Test Cases');
-  if (!verifiedDetails || verifyWb.worksheets.length < 2) {
-    throw new Error(`Excel report verification failed (worksheets=${verifyWb.worksheets.length})`);
+  let verifiedSheets = ['Test Summary', 'Detailed Test Cases'];
+  let verifiedRows = results.length + 1;
+  if (verifyReadback) {
+    const verifyWb = new ExcelJS.Workbook();
+    await verifyWb.xlsx.readFile(REPORT_PATH);
+    const verifiedDetails = verifyWb.getWorksheet('Detailed Test Cases');
+    if (!verifiedDetails || verifyWb.worksheets.length < 2) {
+      throw new Error(`Excel report verification failed (worksheets=${verifyWb.worksheets.length})`);
+    }
+    verifiedSheets = verifyWb.worksheets.map((ws) => ws.name);
+    verifiedRows = verifiedDetails.rowCount;
   }
 
   return {
@@ -1972,8 +2096,8 @@ async function generateExcelReport(runData) {
     totalDurationMs,
     reportPath: REPORT_PATH,
     fileSizeBytes: fileStats.size,
-    verifiedSheets: verifyWb.worksheets.map((ws) => ws.name),
-    verifiedRows: verifiedDetails.rowCount,
+    verifiedSheets,
+    verifiedRows,
   };
 }
 
@@ -2004,6 +2128,7 @@ async function main() {
         'Not executed (Unhandled Appium runner exception)'
       ),
       deviceInfo: `${APPIUM_CONFIG.androidCapabilities['appium:deviceName']} (UiAutomator2 / Chrome Mobile | Classic)`,
+      wdioVersion: getInstalledWdioVersion(),
       smokeSummary: `Aborted with exception: ${fatalError}`,
       totalDurationMs: 0,
       sessionEstablished: false,
@@ -2011,7 +2136,7 @@ async function main() {
     };
   } finally {
     if (runData) {
-      const summary = await generateExcelReport(runData);
+      const summary = await generateExcelReport(runData, { verifyReadback: true });
       console.log('--------------------------------------------------------------');
       console.log(`Total Cases : ${summary.total}`);
       console.log(`Passed      : ${summary.passed}`);
