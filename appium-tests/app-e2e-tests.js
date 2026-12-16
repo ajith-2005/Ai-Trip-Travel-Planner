@@ -277,6 +277,7 @@ function buildMobileTestSuite() {
   add('Mobile Authentication', 'Verify mobile login gate & sign in with demo credentials', 'Tap Instant Demo Login button on Mobile PWA', 'Authenticates mobile user and renders planner header', async (b) => {
     await tapEl(b, '[data-testid="demo-login-btn"]');
     await waitEl(b, 'header [data-testid="user-menu-btn"]');
+    await waitEl(b, '//main//button[contains(., "Day 1")]');
     return 'Authenticated mobile PWA session with demo credentials';
   });
 
@@ -1408,8 +1409,8 @@ function buildMobileTestSuite() {
 
   add('Mobile Persistence & API', 'Reload mobile PWA page and verify generated Goa trip persists', 'Refresh browser and check active trip', 'Goa itinerary survives full page reload', async (b) => {
     await b.refresh();
-    await waitEl(b, 'header');
-    await pause(400);
+    await waitEl(b, 'header [data-testid="user-menu-btn"]');
+    await waitEl(b, '//main//button[contains(., "Day 1")]');
     const txt = await bodyText(b);
     assert(txt.includes('Goa') || txt.includes('Jaipur'), 'Itinerary lost after mobile refresh');
     return 'Trip state persisted across full Android Chrome reload';
@@ -1540,12 +1541,21 @@ async function runSmokeTests(browser) {
   console.log(`[Appium Smoke] Protocol: WebDriver Classic | Viewport: ${envInfo.w}x${envInfo.h}`);
   checks.push('JS Execution OK');
 
-  // 3. Authenticate temporarily for interactive smoke checks if on Login Screen
+  // 3. Wait for auth check to settle, then sign in temporarily for interactive smoke checks
+  await browser.waitUntil(
+    async () => {
+      const hasLogin = (await browser.$$('[data-testid="demo-login-btn"]')).length > 0;
+      const hasMenu = (await browser.$$('header [data-testid="user-menu-btn"]')).length > 0;
+      return hasLogin || hasMenu;
+    },
+    { timeout: 20000, timeoutMsg: 'Smoke: Neither login screen nor authenticated header rendered after boot' }
+  );
   const demoBtns = await browser.$$('[data-testid="demo-login-btn"]');
   if (demoBtns.length > 0) {
     await tapEl(browser, '[data-testid="demo-login-btn"]');
     await waitEl(browser, 'header [data-testid="user-menu-btn"]', 15000);
   }
+  await waitEl(browser, '//main//button[contains(., "Local Guide")]', 15000);
 
   // 4. Element Selection
   const headerEl = await waitDisplayed(browser, 'header', 15000);
