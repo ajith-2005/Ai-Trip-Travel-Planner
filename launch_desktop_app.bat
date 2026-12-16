@@ -27,6 +27,7 @@ if not exist ".env" (
 )
 
 set PORT=3000
+set ELECTRON_RUN_AS_NODE=
 echo [INFO] Starting Electron Desktop Application...
 call npm run app:start
 
