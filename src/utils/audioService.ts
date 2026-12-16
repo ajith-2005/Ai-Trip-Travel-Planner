@@ -4,6 +4,8 @@
  * 2. Real-time Live API voice streaming with gemini-3.8-live (16kHz PCM in, 24kHz PCM out)
  */
 
+import { apiUrl } from './auth';
+
 // Convert Float32Array (Web Audio API) to 16-bit PCM little-endian
 export function float32To16BitPCM(input: Float32Array): ArrayBuffer {
   const output = new DataView(new ArrayBuffer(input.length * 2));
@@ -135,7 +137,7 @@ export async function transcribeAudioWithGemini(
   const base64 = await blobToBase64(audioBlob);
   const mimeType = audioBlob.type || 'audio/webm';
 
-  const res = await fetch('/api/transcribe-audio', {
+  const res = await fetch(apiUrl('/api/transcribe-audio'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({

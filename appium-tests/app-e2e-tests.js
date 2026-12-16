@@ -264,14 +264,20 @@ function buildMobileTestSuite() {
   };
 
   // =========================================================================
-  // MODULE 1: Mobile PWA Launch, Manifest & Responsive Viewport (14 Cases)
+  // MODULE 1: Mobile PWA Launch, Auth Login & Responsive Viewport
   // =========================================================================
   add('Mobile PWA Launch', 'Launch AI Smart Travel Planner PWA in Android Chrome', 'Navigate to app URL via Appium session', 'Page loads with complete document.readyState', async (b) => {
     await b.url(BASE_URL);
-    await waitEl(b, 'header');
+    await waitEl(b, '#auth-email');
     const state = await b.execute(() => document.readyState);
     assert(state === 'complete', `Expected readyState=complete, got ${state}`);
-    return `Loaded ${BASE_URL} (readyState=${state})`;
+    return `Loaded ${BASE_URL} Login Screen (readyState=${state})`;
+  });
+
+  add('Mobile Authentication', 'Verify mobile login gate & sign in with demo credentials', 'Tap Instant Demo Login button on Mobile PWA', 'Authenticates mobile user and renders planner header', async (b) => {
+    await tapEl(b, '[data-testid="demo-login-btn"]');
+    await waitEl(b, 'header [data-testid="user-menu-btn"]');
+    return 'Authenticated mobile PWA session with demo credentials';
   });
 
   add('Mobile PWA Launch', 'Verify HTML page title on mobile browser', 'Read document.title', 'Title includes AI Smart Travel Planner', async (b) => {
@@ -1534,19 +1540,26 @@ async function runSmokeTests(browser) {
   console.log(`[Appium Smoke] Protocol: WebDriver Classic | Viewport: ${envInfo.w}x${envInfo.h}`);
   checks.push('JS Execution OK');
 
-  // 3. Element Selection
+  // 3. Authenticate temporarily for interactive smoke checks if on Login Screen
+  const demoBtns = await browser.$$('[data-testid="demo-login-btn"]');
+  if (demoBtns.length > 0) {
+    await tapEl(browser, '[data-testid="demo-login-btn"]');
+    await waitEl(browser, 'header [data-testid="user-menu-btn"]', 15000);
+  }
+
+  // 4. Element Selection
   const headerEl = await waitDisplayed(browser, 'header', 15000);
   assert(await headerEl.isDisplayed(), 'Smoke 3 (Element Selection): <header> not visible');
   checks.push('Element Selection OK');
 
-  // 4. Clicking / Tapping
+  // 5. Clicking / Tapping
   await openTab(browser, 'Local Guide');
   const guideText = (await bodyText(browser)).toLowerCase();
   assert(guideText.includes('local') || guideText.includes('etiquette'), 'Smoke 4 (Click): Local Guide tab did not open');
   await openTab(browser, 'Daily Itinerary');
   checks.push('Clicking OK');
 
-  // 5. Scrolling
+  // 6. Scrolling
   await browser.execute(() => window.scrollTo(0, 0));
   await pause(100);
   await browser.execute(() => window.scrollTo(0, 220));
@@ -1556,7 +1569,7 @@ async function runSmokeTests(browser) {
   await browser.execute(() => window.scrollTo(0, 0));
   checks.push(`Scrolling OK (scrollY=${scrolledY}px)`);
 
-  // 6. Input Operation
+  // 7. Input Operation
   await tapEl(browser, '//header//button[contains(., "Cities")]');
   const searchInput = await waitDisplayed(browser, 'input[placeholder*="Search by city name"]', 12000);
   await setInputValue(browser, 'input[placeholder*="Search by city name"]', 'Jaipur');
@@ -1565,6 +1578,14 @@ async function runSmokeTests(browser) {
   await setInputValue(browser, 'input[placeholder*="Search by city name"]', '');
   await closeAnyModal(browser);
   checks.push('Input Operation OK');
+
+  // Sign back out so APP-001 begins cleanly on the unauthenticated Login Screen
+  const menuBtns = await browser.$$('[data-testid="user-menu-btn"]');
+  if (menuBtns.length > 0) {
+    await tapEl(browser, '[data-testid="user-menu-btn"]');
+    await tapEl(browser, '[data-testid="logout-btn"]');
+    await waitEl(browser, '#auth-email', 15000);
+  }
 
   console.log(`[Appium Smoke] All 6/6 Classic WebDriver smoke checks PASSED: ${checks.join(' | ')}`);
   return checks;

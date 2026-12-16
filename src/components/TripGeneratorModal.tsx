@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { apiUrl } from '../utils/auth';
 import { 
   X, 
   Sparkles, 
@@ -210,7 +211,7 @@ export const TripGeneratorModal: React.FC<TripGeneratorModalProps> = ({
         ? selectedCoordinates
         : matchedDbCity?.coordinates || null;
 
-      const response = await fetch('/api/generate-plan', {
+      const response = await fetch(apiUrl('/api/generate-plan'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

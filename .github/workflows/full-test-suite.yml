@@ -22,10 +22,10 @@ env:
 
 jobs:
   # ---------------------------------------------------------------------------
-  # 1. Selenium Web Frontend E2E Tests (318 Genuine Chrome WebDriver Cases)
+  # 1. Selenium Web Frontend E2E Tests (321 Genuine Chrome WebDriver Cases)
   # ---------------------------------------------------------------------------
   selenium-web-e2e:
-    name: Selenium Web E2E Tests (318 Cases)
+    name: Selenium Web E2E Tests (321 Cases)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -97,11 +97,11 @@ jobs:
           retention-days: 14
 
   # ---------------------------------------------------------------------------
-  # 2. Appium Mobile PWA E2E Tests (319 Genuine Android Emulator Cases)
+  # 2. Appium Mobile PWA E2E Tests (320 Genuine Android Emulator Cases)
   #    Scope: Mobile PWA in Chrome Mobile via Appium 2.19.0 + UiAutomator2 4.2.9
   # ---------------------------------------------------------------------------
   appium-mobile-e2e:
-    name: Appium Mobile PWA E2E Tests (319 Cases)
+    name: Appium Mobile PWA E2E Tests (320 Cases)
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -403,8 +403,8 @@ jobs:
             echo ""
             echo "| Test Suite | Job Result | Excel Report File | Report Status | Artifact Name |"
             echo "|---|---|---|---|---|"
-            echo "| Selenium Web E2E (318 Cases) | \`${{ needs.selenium-web-e2e.result }}\` | \`selenium-e2e-report.xlsx\` | $SEL_STATUS | \`selenium-e2e-excel-report\` |"
-            echo "| Appium Mobile PWA E2E (319 Cases) | \`${{ needs.appium-mobile-e2e.result }}\` | \`appium-e2e-report.xlsx\` | $APP_STATUS | \`appium-e2e-excel-report\` |"
+            echo "| Selenium Web E2E (321 Cases) | \`${{ needs.selenium-web-e2e.result }}\` | \`selenium-e2e-report.xlsx\` | $SEL_STATUS | \`selenium-e2e-excel-report\` |"
+            echo "| Appium Mobile PWA E2E (320 Cases) | \`${{ needs.appium-mobile-e2e.result }}\` | \`appium-e2e-report.xlsx\` | $APP_STATUS | \`appium-e2e-excel-report\` |"
             echo "| Backend Security Assessment | \`${{ needs.backend-security-assessment.result }}\` | \`backend-security-report.xlsx\` | $SEC_STATUS | \`backend-security-excel-report\` |"
             echo "| Baseline Load Test (100 VUs / 60s) | \`${{ needs.baseline-load-test.result }}\` | \`baseline-load-test-report.xlsx\` | $LOAD_STATUS | \`baseline-load-test-excel-report\` |"
             echo "| **All 4 Excel Reports Combined** | **Bundled** | **All collected \`.xlsx\` files** | **See above** | **\`all-test-excel-reports\`** |"

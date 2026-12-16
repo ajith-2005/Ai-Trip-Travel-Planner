@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { wsApiUrl } from '../utils/auth';
 import { 
   X, 
   Mic, 
@@ -130,8 +131,7 @@ export const LiveVoiceModal: React.FC<LiveVoiceModalProps> = ({
       processor.connect(inputCtx.destination);
 
       // 4. Connect WebSocket to server Live API bridge
-      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const wsUrl = `${protocol}//${window.location.host}/api/live-concierge`;
+      const wsUrl = wsApiUrl('/api/live-concierge');
       const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
 

@@ -82,9 +82,9 @@ All four suites follow strict engineering integrity: **zero hardcoded PASS value
 
 | # | Test Suite | Entry File | Scope & Execution Engine | Generated Excel Report |
 |---|---|---|---|---|
-| **1** | **Selenium Web E2E** | `selenium-tests/tests/login-tests.js` | **314** genuine individually executable Selenium WebDriver tests in real Google Chrome covering all UI modules, forms, Leaflet map, trip generation, itinerary, route planner, packing CRUD, budget CRUD, local guide, AI concierge, export, validation, and XSS escaping. | `selenium-tests/reports/selenium-e2e-report.xlsx` |
-| **2** | **Appium Mobile PWA E2E** | `appium-tests/app-e2e-tests.js` | **315** genuine individually executable Appium 2.0 + UiAutomator2 + WebdriverIO tests running against the **Mobile PWA in Android Emulator Chrome Mobile** (not a native Android APK). Covers PWA manifest, mobile viewport, W3C touch scrolling, portrait/landscape orientation, touch map controls, forms, packing/budget CRUD, and persistence. | `appium-tests/reports/appium-e2e-report.xlsx` |
-| **3** | **Backend Security Assessment** | `security-tests/security-audit.js` | Defensive local OWASP Top 10 / API Security Top 10 audit: 17 static controls, 15 live HTTP runtime probes (headers, strict CORS, input validation, 413 DoS cap, malformed JSON 400, 404 JSON, real HTTP 429 rate-limit burst, secret boundary), plus live `npm audit --omit=dev --json` and full `npm audit --json`. | `security-tests/reports/security-assessment-report.xlsx` |
+| **1** | **Selenium Web E2E** | `selenium-tests/tests/login-tests.js` | **321** genuine individually executable Selenium WebDriver tests in real Google Chrome covering authentication/login/registration, all UI modules, forms, Leaflet map, trip generation, itinerary, route planner, packing CRUD, budget CRUD, local guide, AI concierge, export, validation, and XSS escaping. | `selenium-tests/reports/selenium-e2e-report.xlsx` |
+| **2** | **Appium Mobile PWA E2E** | `appium-tests/app-e2e-tests.js` | **320** genuine individually executable Appium 2.0 + UiAutomator2 + WebdriverIO tests running against the **Mobile PWA in Android Emulator Chrome Mobile** (the project also includes an Android Capacitor wrapper in `android/`, while Appium E2E targets the Mobile PWA browser session). Covers login gate, PWA manifest, mobile viewport, W3C touch scrolling, portrait/landscape orientation, touch map controls, forms, packing/budget CRUD, and persistence. | `appium-tests/reports/appium-e2e-report.xlsx` |
+| **3** | **Backend Security Assessment** | `security-tests/security-audit.js` | Defensive local OWASP Top 10 / API Security Top 10 audit: 17 static controls, 20 live HTTP runtime probes (headers, strict CORS, auth login/register/me/trips gates, HttpOnly cookie check, input validation, 413 DoS cap, malformed JSON 400, 404 JSON, real HTTP 429 rate-limit burst, secret boundary), plus live `npm audit --omit=dev --json` and full `npm audit --json`. | `security-tests/reports/backend-security-report.xlsx` |
 | **4** | **Baseline Load Test** | `load-tests/baseline-load-test.js` | Genuine **100 concurrent virtual users continuously for 60 seconds** across 6 endpoints (`GET /api/health`, `GET /`, `GET /manifest.webmanifest`, `POST /api/generate-plan`, `POST /api/chat-concierge`, `POST /api/regenerate-activity`) using the isolated local engine (zero external paid API calls). Records Total Requests, RPS, Error %, Min/Avg/P50/P90/P95/P99/Max latency, endpoint breakdown, per-second time series, and per-VU metrics with strict SLA enforcement. | `load-tests/reports/baseline-load-test-report.xlsx` |
 
 ### Running Tests Locally (Windows CMD)
@@ -116,28 +116,36 @@ npm run test:load
    - If your linked repository currently has a different name, go to **GitHub → Settings → General → Repository name**, rename it to `AI-Smart-Travel_Planner-`, and push this project.
 2. Push your code (or open the **Actions** tab → **Full QA, Security & Load Test Suite** → click **Run workflow**).
 3. GitHub Actions automatically runs all 4 genuine test suites in parallel:
-   - `Selenium Web E2E Tests (314 Cases)` (real Google Chrome)
-   - `Appium Mobile PWA E2E Tests (315 Cases)` (real Android API 33 Emulator + Appium 2.0 + UiAutomator2)
+   - `Selenium Web E2E Tests (321 Cases)` (real Google Chrome)
+   - `Appium Mobile PWA E2E Tests (320 Cases)` (real Android API 33 Emulator + Appium 2.0 + UiAutomator2)
    - `Backend Security Assessment` (static + live runtime probes + `npm audit`)
    - `Baseline Load Test (100 VUs / 60s)` (100 concurrent VUs across all 6 endpoints)
 4. Scroll to the **Artifacts** section at the bottom of the completed workflow run to download:
    - `selenium-e2e-excel-report` → `selenium-e2e-report.xlsx`
    - `appium-e2e-excel-report` → `appium-e2e-report.xlsx`
-   - `backend-security-excel-report` → `security-assessment-report.xlsx`
+   - `backend-security-excel-report` → `backend-security-report.xlsx`
    - `baseline-load-test-excel-report` → `baseline-load-test-report.xlsx`
    - **`all-test-excel-reports`** → Single ZIP bundle containing all four `.xlsx` Excel reports!
 
 ---
 
+## Running Desktop App & Android Capacitor Wrapper
+
+- **Desktop App (Electron)**: Run `launch_desktop_app.bat` (or `npm run app:start`). Connects to the unified backend at `http://localhost:3000`.
+- **Android Capacitor Wrapper**: Run `npm run mobile:sync` to sync `dist/` into `android/`. Default demo login: `traveler@smartplanner.in` / `Travel@2026`.
+
+---
+
 ## Complete File & Folder Verification Checklist
 
-- **Root & Windows Launchers**: `setup.bat`, `start.bat`, `run_localhost.bat`, `run_localhost.sh`, `package.json`, `package-lock.json`, `.env.example`, `.gitignore`, `vite.config.ts`, `tsconfig.json`, `index.html`, `metadata.json`, `README.md`
-- **Backend Server**: `server.ts`
-- **Frontend (`src/`)**: `main.tsx`, `App.tsx`, `index.css`, `types.ts`, `src/components/` (18 components), `src/data/` (`cities.ts`, `famousPlaces.ts`), `src/hooks/` (`useOnlineStatus.ts`, `usePWAInstall.ts`), `src/utils/` (`pricing.ts`, `storage.ts`, `transitCalculator.ts`, `weatherService.ts`, `audioService.ts`)
+- **Root & Windows Launchers**: `setup.bat`, `start.bat`, `run_localhost.bat`, `run_localhost.sh`, `launch_desktop_app.bat`, `capacitor.config.ts`, `package.json`, `package-lock.json`, `.env.example`, `.gitignore`, `vite.config.ts`, `tsconfig.json`, `index.html`, `metadata.json`, `README.md`
+- **Backend Server**: `server.ts`, `server/authStore.ts`
+- **Desktop & Mobile Wrappers**: `electron/main.cjs`, `electron/preload.cjs`, `android/`
+- **Frontend (`src/`)**: `main.tsx`, `App.tsx`, `index.css`, `types.ts`, `src/components/` (21 components), `src/data/` (`cities.ts`, `famousPlaces.ts`), `src/hooks/` (`useOnlineStatus.ts`, `usePWAInstall.ts`), `src/utils/` (`auth.ts`, `pricing.ts`, `storage.ts`, `transitCalculator.ts`, `weatherService.ts`, `audioService.ts`)
 - **Public & PWA Assets (`public/`)**: `icon.svg`, `apple-touch-icon.png`, `pwa-192x192.png`, `pwa-512x512.png`, `pwa-maskable-512x512.png`, `public/assets/`
 - **Automated Testing & CI/CD**:
   - `selenium-tests/tests/login-tests.js`, `selenium-tests/package.json`, `selenium-tests/reports/selenium-e2e-report.xlsx`
-  - `appium-tests/app-e2e-tests.js`, `appium-tests/appium.config.js`, `appium-tests/package.json`, `appium-tests/reports/appium-e2e-report.xlsx`
-  - `security-tests/security-audit.js`, `security-tests/package.json`, `security-tests/reports/security-assessment-report.xlsx`
+  - `appium-tests/app-e2e-tests.js`, `appium-tests/appium.config.js`, `appium-tests/run-ci-emulator.sh`, `appium-tests/package.json`, `appium-tests/reports/appium-e2e-report.xlsx`
+  - `security-tests/security-audit.js`, `security-tests/package.json`, `security-tests/reports/backend-security-report.xlsx`
   - `load-tests/baseline-load-test.js`, `load-tests/package.json`, `load-tests/reports/baseline-load-test-report.xlsx`
   - `.github/workflows/full-test-suite.yml`

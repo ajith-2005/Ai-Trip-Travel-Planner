@@ -1,6 +1,22 @@
 import React from 'react';
-import { Compass, Sparkles, Plus, Share2, Printer, ChevronDown, Trash2, MapPin, Building2, Radio, Mic } from 'lucide-react';
-import { TripPlan } from '../types';
+import {
+  Compass,
+  Sparkles,
+  Plus,
+  Share2,
+  ChevronDown,
+  Trash2,
+  MapPin,
+  Building2,
+  Radio,
+  Mic,
+  LogOut,
+  Globe,
+  Monitor,
+  Smartphone,
+} from 'lucide-react';
+import { AppPlatform, AuthUser, TripPlan } from '../types';
+import { getPlatformLabel } from '../utils/auth';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface HeaderProps {
@@ -15,6 +31,10 @@ interface HeaderProps {
   onDeleteTrip: (tripId: string) => void;
   onOpenLiveVoice?: () => void;
   onOpenTranscriber?: () => void;
+  currentUser: AuthUser;
+  platform: AppPlatform;
+  onLogout: () => void;
+  onOpenAppWebHub: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -29,19 +49,42 @@ export const Header: React.FC<HeaderProps> = ({
   onDeleteTrip,
   onOpenLiveVoice,
   onOpenTranscriber,
+  currentUser,
+  platform,
+  onLogout,
+  onOpenAppWebHub,
 }) => {
   const [dropdownOpen, setDropdownOpen] = React.useState(false);
+  const [userMenuOpen, setUserMenuOpen] = React.useState(false);
   const dropdownRef = React.useRef<HTMLDivElement>(null);
+  const userMenuRef = React.useRef<HTMLDivElement>(null);
 
   React.useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
       if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
         setDropdownOpen(false);
       }
+      if (userMenuRef.current && !userMenuRef.current.contains(event.target as Node)) {
+        setUserMenuOpen(false);
+      }
     }
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
+
+  const userInitials = currentUser.name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() || '')
+    .join('') || 'T';
+
+  const PlatformIcon =
+    platform === 'desktop-app'
+      ? Monitor
+      : platform === 'mobile-pwa' || platform === 'android-app'
+      ? Smartphone
+      : Globe;
 
   return (
     <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-xs">
@@ -204,6 +247,65 @@ export const Header: React.FC<HeaderProps> = ({
               <Plus className="w-4 h-4" />
               <span>Plan Trip</span>
             </button>
+
+            {/* User Account & App/Web Menu */}
+            <div className="relative" ref={userMenuRef}>
+              <button
+                type="button"
+                data-testid="user-menu-btn"
+                onClick={() => setUserMenuOpen(!userMenuOpen)}
+                className="flex items-center gap-2 pl-1.5 pr-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-semibold transition cursor-pointer"
+                title={`Signed in as ${currentUser.email} (${getPlatformLabel(platform)})`}
+              >
+                <span className="w-7 h-7 rounded-md bg-gradient-to-tr from-sky-600 to-indigo-600 text-white text-xs font-bold flex items-center justify-center shrink-0">
+                  {userInitials}
+                </span>
+                <span className="hidden xl:inline max-w-[100px] truncate">{currentUser.name}</span>
+                <ChevronDown className={`w-3.5 h-3.5 text-slate-400 transition-transform ${userMenuOpen ? 'rotate-180' : ''}`} />
+              </button>
+
+              {userMenuOpen && (
+                <div className="absolute right-0 mt-2 w-64 rounded-xl bg-white shadow-xl border border-slate-100 py-2 z-50">
+                  <div className="px-3.5 py-2 border-b border-slate-100 space-y-1">
+                    <div className="font-bold text-sm text-slate-900 truncate" data-testid="header-user-name">
+                      {currentUser.name}
+                    </div>
+                    <div className="text-xs text-slate-500 truncate" data-testid="header-user-email">
+                      {currentUser.email}
+                    </div>
+                    <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-200 text-2xs font-semibold">
+                      <PlatformIcon className="w-3 h-3" />
+                      <span>{getPlatformLabel(platform)}</span>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUserMenuOpen(false);
+                      onOpenAppWebHub();
+                    }}
+                    className="w-full flex items-center gap-2 px-3.5 py-2 text-left text-xs sm:text-sm text-slate-700 hover:bg-slate-50 font-medium cursor-pointer"
+                  >
+                    <Globe className="w-4 h-4 text-sky-600" />
+                    <span>App & Web Access</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    data-testid="logout-btn"
+                    onClick={() => {
+                      setUserMenuOpen(false);
+                      onLogout();
+                    }}
+                    className="w-full flex items-center gap-2 px-3.5 py-2 text-left text-xs sm:text-sm text-rose-600 hover:bg-rose-50 font-semibold cursor-pointer"
+                  >
+                    <LogOut className="w-4 h-4" />
+                    <span>Sign Out</span>
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </div>

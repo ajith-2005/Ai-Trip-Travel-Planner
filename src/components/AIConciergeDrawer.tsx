@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { TripPlan } from '../types';
 import { Sparkles, Send, X, Bot, User, Trash2, Compass, Radio } from 'lucide-react';
 import { VoiceMicButton } from './VoiceMicButton';
+import { apiUrl } from '../utils/auth';
 
 interface AIConciergeDrawerProps {
   isOpen: boolean;
@@ -49,7 +50,7 @@ export const AIConciergeDrawer: React.FC<AIConciergeDrawerProps> = ({ isOpen, on
     setLoading(true);
 
     try {
-      const response = await fetch('/api/chat-concierge', {
+      const response = await fetch(apiUrl('/api/chat-concierge'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

@@ -280,6 +280,73 @@ function createSeleniumTestDefinitions(By, Key) {
   });
 
   add({
+    module: 'Authentication & Credentials',
+    subModule: 'Login Gate',
+    title: 'Verify Login & Create Account screen renders on unauthenticated session',
+    steps: '1. Inspect email and password fields on AuthScreen\n2. Verify Sign In and Create Account tabs',
+    testData: 'AuthScreen DOM',
+    expected: 'Login form and Create Account tab visible before signing in',
+    priority: 'Critical',
+    run: async (driver) => {
+      const emailInput = await findByCss(driver, By, '#auth-email', 10000);
+      const passInput = await findByCss(driver, By, '#auth-password', 10000);
+      assert.ok(emailInput && passInput, 'Login email/password inputs did not render');
+      return 'Login screen rendered with email, password, and Create Account controls';
+    },
+  });
+
+  add({
+    module: 'Authentication & Credentials',
+    subModule: 'Credential Validation',
+    title: 'Verify invalid login credentials display error alert without granting access',
+    steps: '1. Enter invalid credentials\n2. Submit login form\n3. Assert error alert appears',
+    testData: 'invalid@example.com / wrongpass',
+    expected: 'HTTP 401 error message shown on login form',
+    priority: 'Critical',
+    run: async (driver) => {
+      const emailInput = await findByCss(driver, By, '#auth-email', 8000);
+      const passInput = await findByCss(driver, By, '#auth-password', 8000);
+      await setInputValue(driver, emailInput, 'invalid@example.com');
+      await setInputValue(driver, passInput, 'wrongpass123');
+      const submitBtn = await findByCss(driver, By, '[data-testid="auth-submit-btn"]', 6000);
+      await safeClick(driver, submitBtn);
+      const errEl = await findByCss(driver, By, '[data-testid="auth-error"]', 8000);
+      const errText = await errEl.getText();
+      assert.ok(errText.length > 5, 'Expected authentication error message');
+      return `Invalid login rejected cleanly: "${errText}"`;
+    },
+  });
+
+  add({
+    module: 'Authentication & Credentials',
+    subModule: 'Account Registration & Sign In',
+    title: 'Create new traveler account, sign out, and sign in with demo credentials',
+    steps: '1. Switch to Create Account tab\n2. Register unique user\n3. Verify header renders\n4. Sign out and sign in with demo account',
+    testData: 'traveler@smartplanner.in / Travel@2026',
+    expected: 'Account creation, logout, and demo credential sign-in all succeed',
+    priority: 'Critical',
+    run: async (driver) => {
+      const regTab = await findByCss(driver, By, '[data-testid="auth-tab-register"]', 8000);
+      await safeClick(driver, regTab);
+      const uniqueEmail = `sel_${Date.now()}@smartplanner.in`;
+      await setInputValue(driver, await findByCss(driver, By, '#auth-name', 6000), 'Selenium Traveler');
+      await setInputValue(driver, await findByCss(driver, By, '#auth-email', 6000), uniqueEmail);
+      await setInputValue(driver, await findByCss(driver, By, '#auth-password', 6000), 'TestPass@2026');
+      await setInputValue(driver, await findByCss(driver, By, '#auth-confirm-password', 6000), 'TestPass@2026');
+      await safeClick(driver, await findByCss(driver, By, '[data-testid="auth-submit-btn"]', 6000));
+      await findByCss(driver, By, 'header [data-testid="user-menu-btn"]', 12000);
+
+      // Sign out and sign back in with demo credentials
+      await safeClick(driver, await findByCss(driver, By, '[data-testid="user-menu-btn"]', 6000));
+      await safeClick(driver, await findByCss(driver, By, '[data-testid="logout-btn"]', 6000));
+      const demoBtn = await findByCss(driver, By, '[data-testid="demo-login-btn"]', 8000);
+      await safeClick(driver, demoBtn);
+      await findByCss(driver, By, 'header [data-testid="user-menu-btn"]', 12000);
+      return `Registered ${uniqueEmail}, signed out, and authenticated demo traveler session`;
+    },
+  });
+
+  add({
     module: 'Session & App Shell',
     subModule: 'Storage Hydration',
     title: 'Verify starter trip automatically hydrates into localStorage on fresh session',
@@ -290,19 +357,23 @@ function createSeleniumTestDefinitions(By, Key) {
     run: async (driver) => {
       await driver.executeScript('localStorage.clear();');
       await driver.navigate().refresh();
-      await findByCss(driver, By, 'header', 12000);
-      await driver.sleep(500);
-      const count = await driver.executeScript(`
-        const raw = localStorage.getItem('ai_smart_travel_trips_v1') || localStorage.getItem('savedTrips') || '';
-        const keys = Object.keys(localStorage);
-        for (const k of keys) {
-          try {
-            const v = JSON.parse(localStorage.getItem(k) || 'null');
-            if (Array.isArray(v) && v.length > 0 && v[0].destination) return v.length;
-          } catch {}
-        }
-        return raw ? 1 : 0;
-      `);
+      await findByCss(driver, By, 'header [data-testid="user-menu-btn"]', 12000);
+      let count = 0;
+      const startPoll = Date.now();
+      while (Date.now() - startPoll < 6000) {
+        count = await driver.executeScript(`
+          const keys = Object.keys(localStorage);
+          for (const k of keys) {
+            try {
+              const v = JSON.parse(localStorage.getItem(k) || 'null');
+              if (Array.isArray(v) && v.length > 0 && v[0].destination) return v.length;
+            } catch {}
+          }
+          return 0;
+        `);
+        if (count >= 1) break;
+        await driver.sleep(200);
+      }
       assert.ok(count >= 1, `Expected >=1 hydrated trip in localStorage, found ${count}`);
       return `Hydrated ${count} starter trip(s) in localStorage`;
     },

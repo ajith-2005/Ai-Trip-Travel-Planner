@@ -6,8 +6,19 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import http from 'http';
 import { WebSocketServer, WebSocket } from 'ws';
+import {
+  authenticateUser,
+  getUserById,
+  getUserTrips,
+  initializeAuthStore,
+  registerUser,
+  revokeSessionToken,
+  saveUserTrips,
+  verifySessionToken,
+} from './server/authStore.ts';
 
 dotenv.config();
+initializeAuthStore();
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -36,11 +47,15 @@ app.use((req, res, next) => {
       `http://localhost:${PORT}`,
       `http://127.0.0.1:${PORT}`,
       `http://10.0.2.2:${PORT}`,
+      'http://localhost',
+      'capacitor://localhost',
+      'ionic://localhost',
     ];
     if (localDefaultOrigins.includes(origin) || configuredOrigins.includes(origin)) {
       res.setHeader('Access-Control-Allow-Origin', origin);
-      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
     }
     if (req.method === 'OPTIONS' && req.path.startsWith('/api/')) {
       res.status(204).end();
@@ -103,6 +118,161 @@ app.get('/api/health', (_req: Request, res: Response) => {
     timestamp: new Date().toISOString(),
     uptimeSeconds: Math.round(process.uptime()),
   });
+});
+
+// ---------------------------------------------------------------------------
+// Authentication & Per-User Trip Persistence (Shared across Web, Desktop & Mobile App)
+// ---------------------------------------------------------------------------
+function extractSessionToken(req: Request): string {
+  const authHeader = req.headers.authorization;
+  if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
+    return authHeader.slice(7).trim();
+  }
+  const cookieHeader = req.headers.cookie;
+  if (typeof cookieHeader === 'string' && cookieHeader) {
+    const match = cookieHeader
+      .split(';')
+      .map((part) => part.trim())
+      .find((part) => part.startsWith('auth_session='));
+    if (match) {
+      return decodeURIComponent(match.slice('auth_session='.length));
+    }
+  }
+  return '';
+}
+
+function setSessionCookie(res: Response, token: string): void {
+  const maxAgeSec = 60 * 60 * 24 * 7;
+  const securePart = isProduction && process.env.COOKIE_SECURE === 'true' ? '; Secure' : '';
+  res.setHeader(
+    'Set-Cookie',
+    `auth_session=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}${securePart}`
+  );
+}
+
+function clearSessionCookie(res: Response): void {
+  res.setHeader('Set-Cookie', 'auth_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
+}
+
+function getAuthenticatedUser(req: Request) {
+  const token = extractSessionToken(req);
+  if (!token) return null;
+  const payload = verifySessionToken(token);
+  if (!payload) return null;
+  const user = getUserById(payload.sub);
+  if (!user) return null;
+  return { user, token };
+}
+
+// POST: Register new user account
+app.post('/api/auth/register', aiRateLimiter, (req: Request, res: Response) => {
+  const { name, email, password, preferredOrigin, platform } = req.body || {};
+  const cleanName = sanitizeTextInput(name, 80);
+  const cleanEmail = sanitizeTextInput(email, 160);
+  const cleanOrigin = sanitizeTextInput(preferredOrigin, 120);
+
+  if (typeof password !== 'string') {
+    res.status(400).json({ error: 'Password is required.' });
+    return;
+  }
+
+  const result = registerUser({
+    name: cleanName,
+    email: cleanEmail,
+    password,
+    preferredOrigin: cleanOrigin || undefined,
+    platform,
+  });
+
+  if (result.ok === false) {
+    res.status(result.status).json({ error: result.error });
+    return;
+  }
+
+  setSessionCookie(res, result.token);
+  res.status(201).json({
+    user: result.user,
+    token: result.token,
+  });
+});
+
+// POST: Login with email and password credentials
+app.post('/api/auth/login', aiRateLimiter, (req: Request, res: Response) => {
+  const { email, password, platform } = req.body || {};
+  const cleanEmail = sanitizeTextInput(email, 160);
+
+  if (typeof password !== 'string' || !password) {
+    res.status(400).json({ error: 'Email and password are required.' });
+    return;
+  }
+
+  const result = authenticateUser({
+    email: cleanEmail,
+    password,
+    platform,
+  });
+
+  if (result.ok === false) {
+    res.status(result.status).json({ error: result.error });
+    return;
+  }
+
+  setSessionCookie(res, result.token);
+  res.json({
+    user: result.user,
+    token: result.token,
+  });
+});
+
+// GET: Verify active session and return user profile
+app.get('/api/auth/me', (req: Request, res: Response) => {
+  const auth = getAuthenticatedUser(req);
+  if (!auth) {
+    res.status(401).json({ error: 'Authentication required' });
+    return;
+  }
+  res.json({ user: auth.user });
+});
+
+// POST: Logout and revoke current session token
+app.post('/api/auth/logout', (req: Request, res: Response) => {
+  const token = extractSessionToken(req);
+  if (token) {
+    revokeSessionToken(token);
+  }
+  clearSessionCookie(res);
+  res.json({ success: true });
+});
+
+// GET: Fetch trips owned by the authenticated user
+app.get('/api/auth/trips', (req: Request, res: Response) => {
+  const auth = getAuthenticatedUser(req);
+  if (!auth) {
+    res.status(401).json({ error: 'Authentication required' });
+    return;
+  }
+  const trips = getUserTrips(auth.user.id);
+  res.json({ trips });
+});
+
+// PUT: Save/sync trips owned by the authenticated user
+app.put('/api/auth/trips', (req: Request, res: Response) => {
+  const auth = getAuthenticatedUser(req);
+  if (!auth) {
+    res.status(401).json({ error: 'Authentication required' });
+    return;
+  }
+  const { trips } = req.body || {};
+  if (!Array.isArray(trips)) {
+    res.status(400).json({ error: 'trips must be an array' });
+    return;
+  }
+  const saved = saveUserTrips(auth.user.id, trips);
+  if (!saved) {
+    res.status(400).json({ error: 'Unable to save user trips' });
+    return;
+  }
+  res.json({ success: true, count: Math.min(trips.length, 50) });
 });
 
 // POST: Audio Transcription using model gemini-3.5-transcribe (scoped 15MB body limit)

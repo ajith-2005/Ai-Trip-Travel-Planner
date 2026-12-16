@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { 
-  TripPlan, 
-  DayPlan, 
-  Activity, 
-  ActivityCategory 
+import {
+  TripPlan,
+  DayPlan,
+  Activity,
+  ActivityCategory
 } from '../types';
+import { apiUrl } from '../utils/auth';
 import { 
   Calendar, 
   MapPin, 
@@ -89,7 +90,7 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({ trip, onUpdateTrip
   const handleSwapActivity = async (activity: Activity) => {
     setSwappingId(activity.id);
     try {
-      const res = await fetch('/api/regenerate-activity', {
+      const res = await fetch(apiUrl('/api/regenerate-activity'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

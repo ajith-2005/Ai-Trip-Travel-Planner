@@ -126,19 +126,27 @@ function runStaticSecurityChecks(serverCode, pkgJson, envExample) {
   });
 
   // Authentication & Authorization Architecture Review
+  const authStoreCode = readFileSafe(path.join(ROOT_DIR, 'server', 'authStore.ts'));
+  const hasScryptAndHmac =
+    authStoreCode.includes('scryptSync') &&
+    authStoreCode.includes('timingSafeEqual') &&
+    authStoreCode.includes("createHmac('sha256'") &&
+    serverCode.includes('/api/auth/login') &&
+    serverCode.includes('/api/auth/trips');
   add({
     id: 'SEC-003',
     owasp: 'OWASP A01 / API1 & API5',
     category: 'Authentication & Authorization',
-    control: 'Trust boundary & access control architecture assessment',
-    component: 'server.ts, src/App.tsx',
-    severity: 'Info',
-    passed: true,
-    evidence:
-      'Single-user client-side localStorage planner; backend acts purely as a rate-limited server-side AI proxy with zero multi-tenant user database or privileged admin endpoints.',
+    control: 'Salted scrypt credentials, HMAC-SHA256 tokens, and per-user trip isolation',
+    component: 'server.ts, server/authStore.ts, src/App.tsx',
+    severity: 'High',
+    passed: hasScryptAndHmac,
+    evidence: hasScryptAndHmac
+      ? 'scryptSync salted password hashing, timingSafeEqual verification, HMAC-SHA256 HttpOnly/Bearer tokens, and user-scoped /api/auth/trips active'
+      : 'Missing cryptographic password hashing or per-user auth enforcement',
     remediation:
-      'If multi-user accounts or persistent cloud storage are added later, enforce server-side session/JWT auth and per-user ownership checks on every route.',
-    retestStatus: 'Architectural Control Reviewed',
+      'Enforce server-side session verification and per-user ownership checks on all user data routes.',
+    retestStatus: hasScryptAndHmac ? 'Verified Remediated / Active' : 'Open - Action Required',
   });
 
   // HTTP Hardening
@@ -654,6 +662,88 @@ async function runLiveEndpointChecks() {
       evidence: leaksSecret ? 'Secret pattern found in HTML!' : 'Zero API key patterns detected in GET / HTML',
       remediation: 'Never inject private server API keys into frontend templates.',
     });
+
+    // 9. Authentication & Session Security Probes
+    const unauthTripsRes = await fetch(`${BASE_URL}/api/auth/trips`);
+    add({
+      id: 'LIVE-016',
+      owasp: 'OWASP A01 / API1',
+      category: 'Live Authentication Gate',
+      control: 'Protected /api/auth/trips rejects unauthenticated requests with HTTP 401',
+      component: 'GET /api/auth/trips',
+      severity: 'High',
+      passed: unauthTripsRes.status === 401,
+      evidence: `HTTP ${unauthTripsRes.status} returned for unauthenticated request to /api/auth/trips`,
+      remediation: 'Require valid session token on all user-owned endpoints.',
+    });
+
+    const unauthMeRes = await fetch(`${BASE_URL}/api/auth/me`);
+    add({
+      id: 'LIVE-017',
+      owasp: 'OWASP A07 / API2',
+      category: 'Live Authentication Gate',
+      control: 'Session check /api/auth/me rejects unauthenticated requests with HTTP 401',
+      component: 'GET /api/auth/me',
+      severity: 'High',
+      passed: unauthMeRes.status === 401,
+      evidence: `HTTP ${unauthMeRes.status} returned for unauthenticated /api/auth/me`,
+      remediation: 'Verify HMAC-SHA256 token signature before returning user profile.',
+    });
+
+    const badLoginRes = await fetch(`${BASE_URL}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.21' },
+      body: JSON.stringify({ email: 'traveler@smartplanner.in', password: 'WrongPassword123!' }),
+    });
+    add({
+      id: 'LIVE-018',
+      owasp: 'OWASP A07 / API2',
+      category: 'Live Credential Security',
+      control: 'Invalid login password rejected with generic HTTP 401 without credential enumeration',
+      component: 'POST /api/auth/login',
+      severity: 'High',
+      passed: badLoginRes.status === 401,
+      evidence: `HTTP ${badLoginRes.status} returned for invalid password`,
+      remediation: 'Use scrypt + timingSafeEqual and return generic 401 message.',
+    });
+
+    const validLoginRes = await fetch(`${BASE_URL}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.22' },
+      body: JSON.stringify({ email: 'traveler@smartplanner.in', password: 'Travel@2026', platform: 'web' }),
+    });
+    const loginSetCookie = validLoginRes.headers.get('set-cookie') || '';
+    const loginJson = await validLoginRes.json().catch(() => ({}));
+    const hasHttpOnlyCookie = /auth_session=/i.test(loginSetCookie) && /httponly/i.test(loginSetCookie) && /samesite=lax/i.test(loginSetCookie);
+    const noPasswordLeak = !('passwordHash' in (loginJson.user || {}));
+    add({
+      id: 'LIVE-019',
+      owasp: 'OWASP A02 / A07',
+      category: 'Live Session Hardening',
+      control: 'Login issues HttpOnly SameSite=Lax cookie and omits passwordHash from JSON',
+      component: 'POST /api/auth/login',
+      severity: 'High',
+      passed: validLoginRes.status === 200 && hasHttpOnlyCookie && noPasswordLeak && Boolean(loginJson.token),
+      evidence: `HTTP ${validLoginRes.status} | HttpOnly+SameSite=${hasHttpOnlyCookie} | passwordHash omitted=${noPasswordLeak}`,
+      remediation: 'Issue HttpOnly, SameSite=Lax session cookies and return PublicUser projection only.',
+    });
+
+    const badRegRes = await fetch(`${BASE_URL}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.23' },
+      body: JSON.stringify({ name: 'A', email: 'not-an-email', password: '123' }),
+    });
+    add({
+      id: 'LIVE-020',
+      owasp: 'OWASP A03 / A07',
+      category: 'Live Registration Validation',
+      control: 'Registration rejects invalid email and weak/short password with HTTP 400',
+      component: 'POST /api/auth/register',
+      severity: 'Medium',
+      passed: badRegRes.status === 400,
+      evidence: `HTTP ${badRegRes.status} returned for invalid registration input`,
+      remediation: 'Validate name, email format, and minimum password length server-side.',
+    });
   } catch (err) {
     add({
       id: 'LIVE-000',
@@ -676,13 +766,27 @@ async function runLiveEndpointChecks() {
 // ---------------------------------------------------------------------------
 function executeNpmAudit(args) {
   let rawJson = '';
+  const auditEnv = { ...process.env };
+  if (!args.includes('--omit=dev')) {
+    delete auditEnv.NODE_ENV;
+  }
   try {
-    rawJson = execFileSync('npm', args, {
-      cwd: ROOT_DIR,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-      maxBuffer: 10 * 1024 * 1024,
-    });
+    rawJson =
+      process.platform === 'win32'
+        ? execFileSync('cmd.exe', ['/d', '/c', 'npm', ...args], {
+            cwd: ROOT_DIR,
+            env: auditEnv,
+            encoding: 'utf8',
+            stdio: ['ignore', 'pipe', 'pipe'],
+            maxBuffer: 10 * 1024 * 1024,
+          })
+        : execFileSync('npm', args, {
+            cwd: ROOT_DIR,
+            env: auditEnv,
+            encoding: 'utf8',
+            stdio: ['ignore', 'pipe', 'pipe'],
+            maxBuffer: 10 * 1024 * 1024,
+          });
   } catch (err) {
     rawJson = err?.stdout ? String(err.stdout) : '';
   }
@@ -801,7 +905,7 @@ async function generateSecurityExcelReport(allChecks, auditResult) {
     ['Control Compliance Score (%)', `${score}%`, 'Aligned with OWASP Top 10 (2021) & OWASP API Security Top 10 (2023)'],
     ['Production Runtime Audit (--omit=dev)', `${auditResult.prodTotals.total} vulnerabilities`, `Critical: ${auditResult.prodTotals.critical}, High: ${auditResult.prodTotals.high}, Mod: ${auditResult.prodTotals.moderate}, Low: ${auditResult.prodTotals.low}`],
     ['Full Workspace Audit (incl. dev/QA tools)', `${auditResult.totals.total} advisories`, `Critical: ${auditResult.totals.critical}, High: ${auditResult.totals.high}, Mod: ${auditResult.totals.moderate} (listed transparently in Dependency Audit sheet)`],
-    ['Authentication Model', 'Client LocalStorage + Server API Proxy', 'No user DB; GEMINI_API_KEY isolated strictly server-side'],
+    ['Authentication Model', 'Salted scrypt + HMAC-SHA256 Sessions', 'HttpOnly/Bearer session tokens with per-user trips (.data/); GEMINI_API_KEY strictly server-side'],
   ];
 
   summaryRows.forEach((r) => {
@@ -916,6 +1020,11 @@ async function generateSecurityExcelReport(allChecks, auditResult) {
 
   const endpoints = [
     { method: 'GET', endpoint: '/api/health', limit: 'N/A', rateLimit: 'No (Health Probe)', validation: 'Read-only status probe', errors: 'Safe minimal JSON' },
+    { method: 'POST', endpoint: '/api/auth/register', limit: '1 MB', rateLimit: 'Yes (aiRateLimiter)', validation: 'sanitizeTextInput + email regex + password 6-128 chars', errors: '400/409 sanitized JSON' },
+    { method: 'POST', endpoint: '/api/auth/login', limit: '1 MB', rateLimit: 'Yes (aiRateLimiter)', validation: 'scryptSync + timingSafeEqual + platform allowlist', errors: '400/401 generic JSON' },
+    { method: 'GET', endpoint: '/api/auth/me', limit: 'N/A', rateLimit: 'Session Check', validation: 'HMAC-SHA256 signature + expiry + revocation check', errors: '401 sanitized JSON' },
+    { method: 'POST', endpoint: '/api/auth/logout', limit: '1 MB', rateLimit: 'Session Revoke', validation: 'Token revocation set + cookie clear', errors: 'Safe JSON' },
+    { method: 'GET/PUT', endpoint: '/api/auth/trips', limit: '1 MB', rateLimit: 'Auth Required', validation: 'Authenticated user ID + array check + 50-trip cap', errors: '401/400 sanitized JSON' },
     { method: 'POST', endpoint: '/api/generate-plan', limit: '1 MB', rateLimit: 'Yes (aiRateLimiter)', validation: 'sanitizeTextInput + days clamp (1–10) + coord validation', errors: '400 validation / safe fallback' },
     { method: 'POST', endpoint: '/api/chat-concierge', limit: '1 MB', rateLimit: 'Yes (aiRateLimiter)', validation: 'sanitizeTextInput (<=1000 chars) + 4 KB context cap', errors: '400 validation / safe fallback' },
     { method: 'POST', endpoint: '/api/regenerate-activity', limit: '1 MB', rateLimit: 'Yes (aiRateLimiter)', validation: 'sanitizeTextInput + object check + radius check', errors: 'Generic sanitized JSON' },
@@ -947,6 +1056,10 @@ async function main() {
   const auditResult = runNpmAuditScan();
 
   const prodHighOrCrit = auditResult.prodTotals.critical + auditResult.prodTotals.high;
+  const directDevPackages = auditResult.findings
+    .filter((f) => f.isDirect === 'Direct')
+    .map((f) => `${f.package} (${f.severity})`)
+    .join(', ') || 'None';
   const depControls = [
     {
       id: 'DEP-001',
@@ -956,7 +1069,7 @@ async function main() {
       component: 'package.json (dependencies) + package-lock.json',
       severity: 'High',
       status: prodHighOrCrit === 0 ? 'PASS' : 'FINDING',
-      evidence: `npm audit --omit=dev: ${auditResult.prodTotals.critical} critical, ${auditResult.prodTotals.high} high, ${auditResult.prodTotals.moderate} moderate, ${auditResult.prodTotals.low} low (body-parser 1.20.9 & qs 6.16.3 patched)`,
+      evidence: `npm audit --omit=dev: ${auditResult.prodTotals.critical} critical, ${auditResult.prodTotals.high} high, ${auditResult.prodTotals.moderate} moderate, ${auditResult.prodTotals.low} low`,
       remediation: 'Run npm audit fix and keep production runtime dependencies isolated from dev/QA tooling.',
       retestStatus: prodHighOrCrit === 0 ? 'Verified Remediated (0 Prod Vulns)' : 'Open - Patch Required',
     },
@@ -965,11 +1078,11 @@ async function main() {
       owasp: 'OWASP A06',
       category: 'Dev & QA Tooling Audit',
       control: 'Full workspace npm audit advisories documented for dev/build/QA packages',
-      component: 'devDependencies (exceljs, vite-plugin-pwa)',
+      component: 'devDependencies (electron, exceljs, vite-plugin-pwa)',
       severity: 'Info',
       status: 'PASS',
-      evidence: `Full workspace npm audit: ${auditResult.totals.critical} critical, ${auditResult.totals.high} high, ${auditResult.totals.moderate} moderate (all confined to devDependencies; never deployed in runtime request path)`,
-      remediation: 'Track upstream updates to exceljs/unzipper and vite-plugin-pwa/workbox-build.',
+      evidence: `Full workspace npm audit: ${auditResult.totals.critical} critical, ${auditResult.totals.high} high, ${auditResult.totals.moderate} moderate (Direct dev packages: ${directDevPackages}; never exposed in production HTTP request path)`,
+      remediation: 'Track upstream updates to electron, exceljs/unzipper, and vite-plugin-pwa/workbox-build.',
       retestStatus: 'Documented in Dependency Audit Sheet',
     },
   ];

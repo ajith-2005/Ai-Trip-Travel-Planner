@@ -171,3 +171,35 @@ export interface CityPreset {
   suggestedDays: number;
   avgDailyBudgetINR: number;
 }
+
+export type AppPlatform = 'web' | 'desktop-app' | 'mobile-pwa' | 'android-app';
+
+export interface AuthUser {
+  id: string;
+  name: string;
+  email: string;
+  role: 'traveler' | 'admin';
+  preferredOrigin?: string;
+  lastPlatform: AppPlatform;
+  createdAt: string;
+  lastLoginAt: string;
+}
+
+export interface AuthSessionResponse {
+  user: AuthUser;
+  token: string;
+}
+
+declare global {
+  interface Window {
+    desktopApp?: {
+      platform: 'desktop-app';
+      version: string;
+      openInBrowser?: (url: string) => void;
+    };
+    Capacitor?: {
+      isNativePlatform?: () => boolean;
+      getPlatform?: () => string;
+    };
+  }
+}

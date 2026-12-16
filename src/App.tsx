@@ -1,13 +1,23 @@
 import React, { useState, useEffect } from 'react';
-import { TripPlan, CityPreset } from './types';
-import { 
-  getSavedTrips, 
-  saveTrip, 
-  deleteTrip, 
-  getActiveTripId, 
-  setActiveTripId, 
-  INITIAL_SAMPLE_TRIP 
+import { TripPlan, CityPreset, AuthUser, AppPlatform } from './types';
+import {
+  getSavedTrips,
+  replaceAllSavedTrips,
+  saveTrip,
+  deleteTrip,
+  getActiveTripId,
+  setActiveTripId,
+  INITIAL_SAMPLE_TRIP,
 } from './utils/storage';
+import {
+  detectAppPlatform,
+  fetchUserTripsFromServer,
+  logoutSession,
+  syncUserTripsToServer,
+  verifyActiveSession,
+} from './utils/auth';
+import { AuthScreen } from './components/AuthScreen';
+import { AppWebPortalModal } from './components/AppWebPortalModal';
 import { Header } from './components/Header';
 import { ItineraryView } from './components/ItineraryView';
 import { PackingListView } from './components/PackingListView';
@@ -38,6 +48,10 @@ import {
 type TabType = 'itinerary' | 'transit' | 'packing' | 'budget' | 'guide';
 
 export default function App() {
+  const [platform] = useState<AppPlatform>(() => detectAppPlatform());
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const [authChecking, setAuthChecking] = useState(true);
+
   const [savedTrips, setSavedTrips] = useState<TripPlan[]>([]);
   const [currentTrip, setCurrentTrip] = useState<TripPlan | null>(null);
   const [activeTab, setActiveTab] = useState<TabType>('itinerary');
@@ -50,58 +64,123 @@ export default function App() {
   const [isConciergeOpen, setIsConciergeOpen] = useState(false);
   const [isLiveVoiceOpen, setIsLiveVoiceOpen] = useState(false);
   const [isTranscriberOpen, setIsTranscriberOpen] = useState(false);
+  const [isAppWebHubOpen, setIsAppWebHubOpen] = useState(false);
 
-  // Initialize trips on mount
+  // Verify active login session on mount
   useEffect(() => {
-    let trips = getSavedTrips();
-    if (trips.length === 0) {
-      saveTrip(INITIAL_SAMPLE_TRIP);
-      trips = [INITIAL_SAMPLE_TRIP];
-    }
-    setSavedTrips(trips);
-
-    const activeId = getActiveTripId();
-    const found = trips.find(t => t.id === activeId) || trips[0];
-    setCurrentTrip(found);
+    let cancelled = false;
+    verifyActiveSession().then((user) => {
+      if (!cancelled) {
+        setCurrentUser(user);
+        setAuthChecking(false);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
+
+  // Load per-user trips when authenticated
+  useEffect(() => {
+    if (!currentUser) {
+      setSavedTrips([]);
+      setCurrentTrip(null);
+      return;
+    }
+
+    let cancelled = false;
+    const userId = currentUser.id;
+
+    const loadTrips = async () => {
+      let trips = getSavedTrips(userId);
+      const serverTrips = await fetchUserTripsFromServer();
+      if (cancelled) return;
+
+      if (serverTrips && serverTrips.length > 0) {
+        trips = serverTrips;
+        replaceAllSavedTrips(trips, userId);
+      } else if (trips.length === 0) {
+        saveTrip(INITIAL_SAMPLE_TRIP, userId);
+        trips = [INITIAL_SAMPLE_TRIP];
+        void syncUserTripsToServer(trips);
+      } else {
+        void syncUserTripsToServer(trips);
+      }
+
+      setSavedTrips(trips);
+      const activeId = getActiveTripId(userId);
+      const found = trips.find(t => t.id === activeId) || trips[0] || null;
+      setCurrentTrip(found);
+    };
+
+    void loadTrips();
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser]);
+
+  const handleLogout = async () => {
+    await logoutSession();
+    setCurrentUser(null);
+    setSavedTrips([]);
+    setCurrentTrip(null);
+    setIsConciergeOpen(false);
+  };
 
   const handleSelectTrip = (tripId: string) => {
     const trip = savedTrips.find(t => t.id === tripId);
-    if (trip) {
+    if (trip && currentUser) {
       setCurrentTrip(trip);
-      setActiveTripId(trip.id);
+      setActiveTripId(trip.id, currentUser.id);
     }
   };
 
   const handleUpdateTrip = (updated: TripPlan) => {
-    saveTrip(updated);
+    if (!currentUser) return;
+    saveTrip(updated, currentUser.id);
     setCurrentTrip(updated);
-    setSavedTrips(prev => prev.map(t => (t.id === updated.id ? updated : t)));
+    setSavedTrips(prev => {
+      const next = prev.map(t => (t.id === updated.id ? updated : t));
+      void syncUserTripsToServer(next);
+      return next;
+    });
   };
 
   const handleTripGenerated = (newTrip: TripPlan) => {
-    saveTrip(newTrip);
+    if (!currentUser) return;
+    saveTrip(newTrip, currentUser.id);
     setCurrentTrip(newTrip);
-    setSavedTrips(prev => [newTrip, ...prev]);
+    setSavedTrips(prev => {
+      const next = [newTrip, ...prev];
+      void syncUserTripsToServer(next);
+      return next;
+    });
     setActiveTab('itinerary');
   };
 
   const handleDeleteTrip = (tripId: string) => {
-    const updated = deleteTrip(tripId);
+    if (!currentUser) return;
+    const updated = deleteTrip(tripId, currentUser.id);
     setSavedTrips(updated);
+    void syncUserTripsToServer(updated);
     if (currentTrip?.id === tripId) {
       setCurrentTrip(updated[0] || null);
     }
   };
 
   const handleImportTrip = (imported: TripPlan) => {
+    if (!currentUser) return;
     const withId: TripPlan = {
       ...imported,
       id: `trip-import-${Date.now()}`
     };
-    saveTrip(withId);
+    saveTrip(withId, currentUser.id);
     setCurrentTrip(withId);
-    setSavedTrips(prev => [withId, ...prev]);
+    setSavedTrips(prev => {
+      const next = [withId, ...prev];
+      void syncUserTripsToServer(next);
+      return next;
+    });
     setActiveTab('itinerary');
   };
 
@@ -119,6 +198,28 @@ export default function App() {
   // Packing stats
   const totalPackingItems = currentTrip?.packingCategories.reduce((acc, cat) => acc + cat.items.length, 0) || 0;
   const packedPackingItems = currentTrip?.packingCategories.reduce((acc, cat) => acc + cat.items.filter(i => i.packed).length, 0) || 0;
+
+  if (authChecking) {
+    return (
+      <div className="min-h-screen w-full bg-slate-950 flex flex-col items-center justify-center text-white gap-3">
+        <div className="w-10 h-10 rounded-xl bg-sky-600/30 border border-sky-400/40 flex items-center justify-center animate-pulse">
+          <Sparkles className="w-5 h-5 text-sky-300" />
+        </div>
+        <p className="text-sm font-medium text-sky-200">Checking travel session...</p>
+      </div>
+    );
+  }
+
+  if (!currentUser) {
+    return (
+      <AuthScreen
+        platform={platform}
+        onAuthenticated={(user) => {
+          setCurrentUser(user);
+        }}
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen w-full max-w-full bg-slate-50 text-slate-900 flex flex-col font-sans selection:bg-sky-500 selection:text-white overflow-x-clip">
@@ -138,6 +239,10 @@ export default function App() {
         onDeleteTrip={handleDeleteTrip}
         onOpenLiveVoice={() => setIsLiveVoiceOpen(true)}
         onOpenTranscriber={() => setIsTranscriberOpen(true)}
+        currentUser={currentUser}
+        platform={platform}
+        onLogout={handleLogout}
+        onOpenAppWebHub={() => setIsAppWebHubOpen(true)}
       />
 
       {/* Main Content Area */}
@@ -385,6 +490,13 @@ export default function App() {
         isOpen={isTranscriberOpen}
         onClose={() => setIsTranscriberOpen(false)}
         onPlanTripFromTranscript={handlePlanTripFromVoice}
+      />
+
+      {/* App & Web Applications Hub Modal */}
+      <AppWebPortalModal
+        isOpen={isAppWebHubOpen}
+        onClose={() => setIsAppWebHubOpen(false)}
+        platform={platform}
       />
 
       {/* Offline Connectivity Indicator */}

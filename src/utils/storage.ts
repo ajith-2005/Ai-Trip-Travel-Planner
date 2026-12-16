@@ -6,9 +6,17 @@ import { generateFallbackWeather } from './weatherService';
 const STORAGE_KEY = 'ai_smart_travel_planner_trips_v4';
 const ACTIVE_TRIP_KEY = 'ai_smart_travel_planner_active_id_v4';
 
-export function getSavedTrips(): TripPlan[] {
+function getTripsStorageKey(userId?: string): string {
+  return userId ? `${STORAGE_KEY}_${userId}` : STORAGE_KEY;
+}
+
+function getActiveTripStorageKey(userId?: string): string {
+  return userId ? `${ACTIVE_TRIP_KEY}_${userId}` : ACTIVE_TRIP_KEY;
+}
+
+export function getSavedTrips(userId?: string): TripPlan[] {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(getTripsStorageKey(userId));
     if (!raw) return [];
     return JSON.parse(raw);
   } catch (e) {
@@ -17,29 +25,37 @@ export function getSavedTrips(): TripPlan[] {
   }
 }
 
-export function saveTrip(trip: TripPlan): void {
+export function replaceAllSavedTrips(trips: TripPlan[], userId?: string): void {
   try {
-    const trips = getSavedTrips();
+    localStorage.setItem(getTripsStorageKey(userId), JSON.stringify(trips));
+  } catch (e) {
+    console.error('Failed to replace trips in localStorage', e);
+  }
+}
+
+export function saveTrip(trip: TripPlan, userId?: string): void {
+  try {
+    const trips = getSavedTrips(userId);
     const index = trips.findIndex(t => t.id === trip.id);
     if (index >= 0) {
       trips[index] = trip;
     } else {
       trips.unshift(trip);
     }
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(trips));
-    localStorage.setItem(ACTIVE_TRIP_KEY, trip.id);
+    localStorage.setItem(getTripsStorageKey(userId), JSON.stringify(trips));
+    localStorage.setItem(getActiveTripStorageKey(userId), trip.id);
   } catch (e) {
     console.error('Failed to save trip', e);
   }
 }
 
-export function deleteTrip(tripId: string): TripPlan[] {
+export function deleteTrip(tripId: string, userId?: string): TripPlan[] {
   try {
-    const trips = getSavedTrips().filter(t => t.id !== tripId);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(trips));
-    if (getActiveTripId() === tripId) {
+    const trips = getSavedTrips(userId).filter(t => t.id !== tripId);
+    localStorage.setItem(getTripsStorageKey(userId), JSON.stringify(trips));
+    if (getActiveTripId(userId) === tripId) {
       const nextId = trips.length > 0 ? trips[0].id : '';
-      localStorage.setItem(ACTIVE_TRIP_KEY, nextId);
+      localStorage.setItem(getActiveTripStorageKey(userId), nextId);
     }
     return trips;
   } catch (e) {
@@ -48,12 +64,12 @@ export function deleteTrip(tripId: string): TripPlan[] {
   }
 }
 
-export function getActiveTripId(): string | null {
-  return localStorage.getItem(ACTIVE_TRIP_KEY);
+export function getActiveTripId(userId?: string): string | null {
+  return localStorage.getItem(getActiveTripStorageKey(userId));
 }
 
-export function setActiveTripId(tripId: string): void {
-  localStorage.setItem(ACTIVE_TRIP_KEY, tripId);
+export function setActiveTripId(tripId: string, userId?: string): void {
+  localStorage.setItem(getActiveTripStorageKey(userId), tripId);
 }
 
 export const INITIAL_SAMPLE_TRIP: TripPlan = {
