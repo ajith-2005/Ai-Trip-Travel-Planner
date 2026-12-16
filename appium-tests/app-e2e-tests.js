@@ -135,12 +135,20 @@ async function setInputValue(browser, selector, value) {
 
 async function setSelectValue(browser, selector, value) {
   const el = await waitEl(browser, selector);
+  await browser.execute((node) => node.scrollIntoView({ block: 'center', inline: 'center' }), el);
+  try {
+    await el.selectByAttribute('value', value);
+  } catch {
+    // Fall back to React-safe native setter below
+  }
   await browser.execute((node, val) => {
-    node.scrollIntoView({ block: 'center', inline: 'center' });
-    const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set;
-    setter.call(node, val);
-    node.dispatchEvent(new Event('input', { bubbles: true }));
-    node.dispatchEvent(new Event('change', { bubbles: true }));
+    if (node.value !== val) {
+      if (node._valueTracker) node._valueTracker.setValue('');
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set;
+      setter.call(node, val);
+      node.dispatchEvent(new Event('input', { bubbles: true }));
+      node.dispatchEvent(new Event('change', { bubbles: true }));
+    }
   }, el, value);
   return el;
 }
@@ -728,7 +736,7 @@ function buildMobileTestSuite() {
     add('Mobile Trip Generator', `Select "${p}" party size option`, `Select "${p}" in Party Size dropdown`, `Party size "${p}" selected`, async (b) => {
       const sel = await setSelectValue(b, '[data-testid="party-size-select"]', p);
       await pause(100);
-      const val = await sel.getValue();
+      const val = await b.execute((node) => node.value, sel);
       assert(val === p, `Expected party size "${p}", got "${val}"`);
       return `Party size "${val}" selected`;
     });
